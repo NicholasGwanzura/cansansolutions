@@ -231,7 +231,7 @@ export function Footer() {
               rel="noreferrer"
               className="transition hover:text-zinc-800"
             >
-              Built and Maintained By Spiritus Global
+              Built and maintained by Spiritus Systems
             </a>
 
             <div className="flex items-center gap-4">
