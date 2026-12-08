@@ -71,7 +71,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' https://fonts.gstatic.com",
               "img-src 'self' data: blob: https://utfs.io https://img.uploadthing.com https://*.ufs.sh https://cdn.shopify.com",
-              "connect-src 'self' https://api.groq.com",
+              "connect-src 'self' blob: https://api.groq.com",
               "frame-ancestors 'self'",
               "form-action 'self'",
               "base-uri 'self'",

@@ -229,9 +229,25 @@ export function Footer() {
               href="https://spiritusglobal.tech"
               target="_blank"
               rel="noreferrer"
-              className="transition hover:text-zinc-800"
+              aria-label="Built and maintained by Spiritus Systems (opens in a new tab)"
+              className="group inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pr-3 pl-1 text-zinc-600 shadow-sm transition-colors duration-150 hover:border-zinc-300 hover:text-zinc-900"
             >
-              Built and maintained by Spiritus Systems
+              <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase transition-colors duration-150 group-hover:bg-red-600">
+                Dev
+              </span>
+              <span>
+                Built by <span className="font-semibold text-zinc-900">Spiritus Systems</span>
+              </span>
+              <svg
+                aria-hidden
+                viewBox="0 0 16 16"
+                className="h-3 w-3 text-zinc-400 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-zinc-700"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+              >
+                <path d="M5 11 11 5M6 5h5v5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </a>
 
             <div className="flex items-center gap-4">

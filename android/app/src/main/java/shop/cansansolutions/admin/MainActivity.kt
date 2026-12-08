@@ -119,15 +119,46 @@ private const val SHIM_JS = """
     var h = (a && a.href) || '';
     return a && a.download && (h.indexOf('blob:') === 0 || h.indexOf('data:') === 0);
   }
+  // The site's CSP (connect-src 'self') blocks fetch() of blob: URLs, which
+  // surfaced as "Failed to fetch". Keep our own reference to every Blob the
+  // page turns into an object URL and read it directly; no fetch needed.
+  var blobs = new Map();
+  var origCreate = URL.createObjectURL;
+  URL.createObjectURL = function (obj) {
+    var u = origCreate.apply(URL, arguments);
+    try { if (obj instanceof Blob) blobs.set(u, obj); } catch (e) {}
+    return u;
+  };
+  function dataUrlToBlob(h) {
+    var comma = h.indexOf(',');
+    var meta = h.substring(5, comma);
+    var body = h.substring(comma + 1);
+    var mime = meta.split(';')[0] || 'application/octet-stream';
+    if (meta.indexOf(';base64') !== -1) {
+      var bin = atob(body), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+    return new Blob([decodeURIComponent(body)], { type: mime });
+  }
   function send(a) {
     var name = a.download || 'download';
-    fetch(a.href).then(function (r) { return r.blob(); })
-      .then(function (b) { return sendBlob(b, name); })
+    var h = a.href;
+    var p;
+    try {
+      if (blobs.has(h)) p = Promise.resolve(blobs.get(h));
+      else if (h.indexOf('data:') === 0) p = Promise.resolve(dataUrlToBlob(h));
+      else p = fetch(h).then(function (r) { return r.blob(); }); // last resort
+    } catch (e) { p = Promise.reject(e); }
+    p.then(function (b) { return sendBlob(b, name); })
       .catch(function (e) { fail(e && e.message); });
   }
   var origRevoke = URL.revokeObjectURL;
   URL.revokeObjectURL = function (u) {
-    setTimeout(function () { try { origRevoke.call(URL, u); } catch (e) {} }, 15000);
+    setTimeout(function () {
+      blobs.delete(u);
+      try { origRevoke.call(URL, u); } catch (e) {}
+    }, 15000);
   };
   var orig = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
