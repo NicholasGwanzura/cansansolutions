@@ -3,20 +3,25 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import AdminLayout from './components/AdminLayout';
+import { MoneyLines, StatCard } from './components/ui';
+import { formatCurrency } from '@/lib/money';
+import { formatDate as fmtDate } from '@/lib/format-date';
+
+type Money = { currency: string; amount: number }[];
 
 type OverviewData = {
   summary: {
-    mtdInvoiced: number;
-    mtdReceived: number;
-    mtdExpenses: number;
-    netCashMtd: number;
-    outstanding: number;
+    mtdInvoiced: Money;
+    mtdReceived: Money;
+    mtdExpenses: Money;
+    netCashMtd: Money;
+    outstanding: Money;
     outstandingCount: number;
-    overdueAmount: number;
+    overdueAmount: Money;
     overdueCount: number;
-    quotesPending: number;
+    quotesPending: Money;
     quotesPendingCount: number;
-    acceptedQuotesMtd: number;
+    acceptedQuotesMtd: Money;
     totalClients: number;
     totalProducts: number;
   };
@@ -43,7 +48,7 @@ type OverviewData = {
     lowStock: { id: string; slug: string; name: string; stockCount: number }[];
   };
   months: { key: string; label: string; revenue: number; expenses: number }[];
-  topCustomers: { name: string; invoiceCount: number; totalInvoiced: number; totalPaid: number }[];
+  topCustomers: { name: string; currency: string; invoiceCount: number; totalInvoiced: number; totalPaid: number }[];
   activity: {
     type: string;
     label: string;
@@ -62,14 +67,6 @@ function fmt(amount: number, currency = 'USD') {
     currency,
     maximumFractionDigits: 0,
   }).format(amount);
-}
-
-function fmtDate(dateStr: string) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  return Number.isNaN(d.getTime())
-    ? dateStr
-    : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 function AdminActionIcon({ type }: { type: string }) {
@@ -137,27 +134,33 @@ function KpiCard({
   href,
 }: {
   label: string;
-  value: string;
+  value: Money;
   hint?: string;
   tone?: 'default' | 'positive' | 'warning' | 'danger';
   href?: string;
 }) {
   const toneClass =
     tone === 'positive'
-      ? 'text-green-600'
+      ? 'text-emerald-700'
       : tone === 'warning'
         ? 'text-amber-600'
         : tone === 'danger'
           ? 'text-red-600'
-          : 'text-zinc-900';
-  const Card = (
-    <div className="rounded-xl border border-zinc-200/80 bg-white p-4 transition hover:border-zinc-300 hover:shadow">
-      <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">{label}</p>
-      <p className={`font-heading text-2xl font-bold mt-1 ${toneClass}`}>{value}</p>
-      {hint && <p className="text-[11px] text-zinc-400 mt-0.5">{hint}</p>}
-    </div>
+          : '';
+  const card = (
+    <StatCard label={label} hint={hint}>
+      <span className={toneClass}>
+        <MoneyLines entries={value} format={formatCurrency} />
+      </span>
+    </StatCard>
   );
-  return href ? <Link href={href}>{Card}</Link> : Card;
+  return href ? (
+    <Link href={href} className="block rounded-xl transition-opacity hover:opacity-90">
+      {card}
+    </Link>
+  ) : (
+    card
+  );
 }
 
 function RevenueChart({ months }: { months: OverviewData['months'] }) {
@@ -166,10 +169,10 @@ function RevenueChart({ months }: { months: OverviewData['months'] }) {
     <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+          <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
             Revenue vs Expenses
           </p>
-          <p className="text-sm font-semibold text-zinc-900 mt-0.5">Last 12 months</p>
+          <p className="text-sm font-semibold text-zinc-900 mt-0.5">Last 12 months · USD</p>
         </div>
         <div className="flex gap-3 text-xs text-zinc-500">
           <span className="flex items-center gap-1.5">
@@ -200,7 +203,7 @@ function RevenueChart({ months }: { months: OverviewData['months'] }) {
                   style={{ height: `${ePct}%` }}
                 />
               </div>
-              <span className="text-[10px] text-zinc-400">{m.label}</span>
+              <span className="text-xs text-zinc-400">{m.label}</span>
             </div>
           );
         })}
@@ -271,7 +274,7 @@ function AttentionSection({ attention }: { attention: OverviewData['attention'] 
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
       <div className="mb-4">
-        <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400">
+        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Needs Your Attention
         </p>
         <p className="text-sm font-semibold text-zinc-900 mt-0.5">
@@ -283,7 +286,7 @@ function AttentionSection({ attention }: { attention: OverviewData['attention'] 
           <div key={s.key} className={`rounded-lg border ${s.tone} p-3`}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold uppercase tracking-wide">{s.title}</span>
-              <span className="text-[10px] font-semibold opacity-70">{s.items.length}</span>
+              <span className="text-xs font-semibold opacity-70">{s.items.length}</span>
             </div>
             {s.items.length === 0 ? (
               <p className="text-xs opacity-70">{s.empty}</p>
@@ -297,7 +300,7 @@ function AttentionSection({ attention }: { attention: OverviewData['attention'] 
                     >
                       <div className="min-w-0">
                         <p className="font-medium truncate">{it.primary}</p>
-                        <p className="text-[10px] opacity-60 truncate">{it.secondary}</p>
+                        <p className="text-xs opacity-60 truncate">{it.secondary}</p>
                       </div>
                       {it.amount && <span className="font-semibold tabular-nums">{it.amount}</span>}
                     </Link>
@@ -323,7 +326,7 @@ function QuickActions() {
   ];
   return (
     <div className="rounded-xl border border-zinc-200/80 bg-white p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400 mb-3">
+      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-3">
         Quick Actions
       </p>
       <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
@@ -355,7 +358,7 @@ const TYPE_TONE: Record<string, string> = {
 function ActivityFeed({ activity }: { activity: OverviewData['activity'] }) {
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400 mb-3">
+      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-3">
         Recent Activity
       </p>
       {activity.length === 0 ? (
@@ -392,7 +395,7 @@ function ActivityFeed({ activity }: { activity: OverviewData['activity'] }) {
 function TopCustomers({ customers }: { customers: OverviewData['topCustomers'] }) {
   return (
     <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <p className="text-[11px] font-semibold uppercase tracking-widest text-zinc-400 mb-3">
+      <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-3">
         Top Customers (90d)
       </p>
       {customers.length === 0 ? (
@@ -403,7 +406,7 @@ function TopCustomers({ customers }: { customers: OverviewData['topCustomers'] }
             const paidPct =
               c.totalInvoiced > 0 ? Math.round((c.totalPaid / c.totalInvoiced) * 100) : 0;
             return (
-              <li key={c.name} className="flex items-center gap-3">
+              <li key={`${c.name}-${c.currency}`} className="flex items-center gap-3">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-xs font-bold text-zinc-600">
                   {c.name.charAt(0).toUpperCase()}
                 </div>
@@ -411,14 +414,14 @@ function TopCustomers({ customers }: { customers: OverviewData['topCustomers'] }
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium text-zinc-800 truncate">{c.name}</p>
                     <span className="text-sm font-semibold text-zinc-900 tabular-nums">
-                      {fmt(c.totalInvoiced)}
+                      {fmt(c.totalInvoiced, c.currency)}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 mt-0.5">
                     <div className="flex-1 h-1.5 bg-zinc-100 rounded-full overflow-hidden">
                       <div className="h-full bg-green-500" style={{ width: `${paidPct}%` }} />
                     </div>
-                    <span className="text-[10px] text-zinc-400 tabular-nums">
+                    <span className="text-xs text-zinc-400 tabular-nums">
                       {paidPct}% paid · {c.invoiceCount}
                     </span>
                   </div>
@@ -477,55 +480,55 @@ function DashboardOverview() {
 
         {data && (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
               <KpiCard
                 label="Received MTD"
-                value={fmt(data.summary.mtdReceived)}
+                value={data.summary.mtdReceived}
                 hint="payments received"
                 tone="positive"
                 href="/admin/receipts"
               />
               <KpiCard
                 label="Invoiced MTD"
-                value={fmt(data.summary.mtdInvoiced)}
+                value={data.summary.mtdInvoiced}
                 hint="new invoices issued"
                 href="/admin/invoices"
               />
               <KpiCard
                 label="Expenses MTD"
-                value={fmt(data.summary.mtdExpenses)}
+                value={data.summary.mtdExpenses}
                 hint="spent this month"
                 tone="warning"
                 href="/admin/expenses"
               />
               <KpiCard
                 label="Net Cash MTD"
-                value={fmt(data.summary.netCashMtd)}
+                value={data.summary.netCashMtd}
                 hint="received − expenses"
-                tone={data.summary.netCashMtd >= 0 ? 'positive' : 'danger'}
+                tone={data.summary.netCashMtd.some((e) => e.amount < 0) ? 'danger' : 'positive'}
               />
               <KpiCard
                 label="Outstanding AR"
-                value={fmt(data.summary.outstanding)}
+                value={data.summary.outstanding}
                 hint={`${data.summary.outstandingCount} invoice${data.summary.outstandingCount === 1 ? '' : 's'} unpaid`}
                 href="/admin/invoices"
               />
               <KpiCard
                 label="Overdue"
-                value={fmt(data.summary.overdueAmount)}
+                value={data.summary.overdueAmount}
                 hint={`${data.summary.overdueCount} past due`}
                 tone="danger"
                 href="/admin/invoices"
               />
               <KpiCard
                 label="Quotes Pending"
-                value={fmt(data.summary.quotesPending)}
+                value={data.summary.quotesPending}
                 hint={`${data.summary.quotesPendingCount} draft/sent`}
                 href="/admin/quotes"
               />
               <KpiCard
                 label="Accepted Quotes MTD"
-                value={fmt(data.summary.acceptedQuotesMtd)}
+                value={data.summary.acceptedQuotesMtd}
                 hint="won this month"
                 tone="positive"
                 href="/admin/quotes"

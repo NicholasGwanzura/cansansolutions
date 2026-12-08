@@ -51,3 +51,14 @@ next-env.d.ts
 
 /lib/generated/prisma
 .env
+
+# Android app
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore/
+android/keystore.properties
+android/dist/
+android/.idea/
+android/.kotlin/

@@ -45,6 +45,18 @@ function sql(): postgres.Sql {
       idle_timeout: 20,
       max_lifetime: 60 * 30,
       onnotice: () => undefined,
+      // Return DATE columns as plain 'YYYY-MM-DD' strings. The default parser
+      // yields JS Date objects, which String() turns into
+      // "Tue Dec 01 2026 02:00:00 GMT+0200 ..." in lists, previews and PDFs.
+      types: {
+        date: {
+          to: 1082,
+          from: [1082],
+          serialize: (value: string | Date) =>
+            value instanceof Date ? value.toISOString().slice(0, 10) : value,
+          parse: (value: string) => value,
+        },
+      },
     });
   }
   return _sql;
@@ -701,29 +713,166 @@ function defaultCategories(): Category[] {
   ];
 }
 
-/**
- * Generate the next invoice/quote number based on the existing ones.
- * Format: INV-0001 / QTE-0001 (padded to 4 digits).
- */
-export async function generateNextNumber(prefix: 'INV' | 'QTE'): Promise<string> {
-  await ensureSchema();
-  const pattern = prefix + '-%';
-  try {
-    return await sql().begin(async (transaction) => {
-      await transaction`SELECT pg_advisory_xact_lock(hashtext(${prefix}))`;
-      const rows =
-        prefix === 'INV'
-          ? await transaction`SELECT number FROM invoices WHERE number LIKE ${pattern} ORDER BY number DESC LIMIT 1`
-          : await transaction`SELECT number FROM quotes WHERE number LIKE ${pattern} ORDER BY number DESC LIMIT 1`;
-      if (rows.length === 0) return `${prefix}-0001`;
-      const last = String(rows[0].number);
-      const num = parseInt(last.replace(`${prefix}-`, ''), 10);
-      const next = Number.isNaN(num) ? 1 : num + 1;
-      return `${prefix}-${String(next).padStart(4, '0')}`;
-    });
-  } catch {
-    return `${prefix}-0001`;
+// ─── Document numbering ───
+
+type Executor = postgres.Sql | postgres.TransactionSql;
+
+const NUMBER_SOURCES = {
+  INV: { table: 'invoices', prefix: 'INV' },
+  QUO: { table: 'quotes', prefix: 'QUO' },
+  REC: { table: 'receipts', prefix: 'REC' },
+  DN: { table: 'delivery_notes', prefix: 'DN' },
+} as const;
+
+export type NumberKind = keyof typeof NUMBER_SOURCES;
+
+/** Raised when a unique document number could not be allocated or kept. */
+export class DocumentNumberError extends Error {
+  constructor(message = 'Could not allocate a unique document number. Please try again.') {
+    super(message);
+    this.name = 'DocumentNumberError';
   }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: string }).code === '23505'
+  );
+}
+
+/**
+ * Next number for a document kind: highest numeric suffix + 1, padded to 4
+ * digits. Call inside a transaction holding the kind's advisory lock.
+ */
+async function nextNumberIn(executor: Executor, kind: NumberKind): Promise<string> {
+  const { table, prefix } = NUMBER_SOURCES[kind];
+  const run = executor as postgres.Sql;
+  const rows = await run`
+    SELECT COALESCE(MAX(SUBSTRING(number FROM '[0-9]+$')::bigint), 0) AS max_number
+    FROM ${run(table)}
+    WHERE number ~ ${`^${prefix}-[0-9]+$`}
+  `;
+  const next = Number(rows[0]?.max_number ?? 0) + 1;
+  return `${prefix}-${String(next).padStart(4, '0')}`;
+}
+
+async function numberTaken(executor: Executor, kind: NumberKind, number: string): Promise<boolean> {
+  const run = executor as postgres.Sql;
+  const rows = await run`SELECT 1 FROM ${run(NUMBER_SOURCES[kind].table)} WHERE number = ${number} LIMIT 1`;
+  return rows.length > 0;
+}
+
+async function lockNumbers(executor: Executor, kind: NumberKind): Promise<void> {
+  await (executor as postgres.Sql)`SELECT pg_advisory_xact_lock(hashtext(${NUMBER_SOURCES[kind].prefix}))`;
+}
+
+/** Use the requested number unless it is empty or already taken. */
+async function resolveNumber(
+  executor: Executor,
+  kind: NumberKind,
+  requested: string | undefined,
+): Promise<string> {
+  const wanted = (requested ?? '').trim();
+  if (wanted && !(await numberTaken(executor, kind, wanted))) return wanted;
+  return nextNumberIn(executor, kind);
+}
+
+/** Run a numbered insert in a transaction, retrying once on a unique violation. */
+async function withNumberRetry<T>(work: (transaction: Executor) => Promise<T>): Promise<T> {
+  await ensureSchema();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return (await sql().begin(async (transaction) => work(transaction))) as T;
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      if (attempt === 1) throw new DocumentNumberError();
+    }
+  }
+  throw new DocumentNumberError();
+}
+
+/**
+ * Preview the next number for a kind. Advisory only: the number is allocated
+ * for real (under lock) when the document is created. Throws on failure.
+ */
+export async function generateNextNumber(prefix: NumberKind | 'QTE'): Promise<string> {
+  await ensureSchema();
+  const kind: NumberKind = prefix === 'QTE' ? 'QUO' : prefix;
+  return sql().begin(async (transaction) => {
+    await lockNumbers(transaction, kind);
+    return nextNumberIn(transaction, kind);
+  });
+}
+
+export async function getNextInvoiceNumber(): Promise<string> {
+  return generateNextNumber('INV');
+}
+
+export async function createInvoice(invoice: Invoice): Promise<Invoice> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'INV');
+    const number = await resolveNumber(transaction, 'INV', invoice.number);
+    return saveInvoice({ ...invoice, number }, transaction);
+  });
+}
+
+export async function createQuote(quote: Quote): Promise<Quote> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'QUO');
+    const number = await resolveNumber(transaction, 'QUO', quote.number);
+    return saveQuote({ ...quote, number }, transaction);
+  });
+}
+
+export async function createReceipt(receipt: Receipt): Promise<Receipt> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'REC');
+    const number = await resolveNumber(transaction, 'REC', receipt.number);
+    return saveReceipt({ ...receipt, number }, transaction);
+  });
+}
+
+export async function createDeliveryNote(note: DeliveryNote): Promise<DeliveryNote> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'DN');
+    const number = await resolveNumber(transaction, 'DN', note.number);
+    return saveDeliveryNote({ ...note, number }, transaction);
+  });
+}
+
+/**
+ * Create a paid invoice and its receipt atomically (POS sale). If either
+ * insert fails nothing is stored.
+ */
+export async function createPaidSale(
+  invoice: Invoice,
+  buildReceipt: (savedInvoice: Invoice) => Receipt,
+): Promise<{ invoice: Invoice; receipt: Receipt }> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'INV');
+    await lockNumbers(transaction, 'REC');
+    const number = await resolveNumber(transaction, 'INV', invoice.number);
+    const savedInvoice = await saveInvoice({ ...invoice, number }, transaction);
+    const receipt = buildReceipt(savedInvoice);
+    const receiptNumber = await resolveNumber(transaction, 'REC', receipt.number);
+    const savedReceipt = await saveReceipt({ ...receipt, number: receiptNumber }, transaction);
+    return { invoice: savedInvoice, receipt: savedReceipt };
+  });
+}
+
+/** Create an invoice from a quote and mark the quote accepted, atomically. */
+export async function createInvoiceFromQuote(invoice: Invoice, quoteId: string): Promise<Invoice> {
+  return withNumberRetry(async (transaction) => {
+    await lockNumbers(transaction, 'INV');
+    const number = await resolveNumber(transaction, 'INV', invoice.number);
+    const saved = await saveInvoice({ ...invoice, number }, transaction);
+    await (transaction as postgres.Sql)`
+      UPDATE quotes SET status = 'accepted', updated_at = NOW() WHERE id = ${quoteId}
+    `;
+    return saved;
+  });
 }
 
 // ─── Invoices ───
@@ -784,10 +933,10 @@ export async function getInvoice(id: string): Promise<Invoice | null> {
   return rows.length > 0 ? rowToInvoice(rows[0]) : null;
 }
 
-export async function saveInvoice(invoice: Invoice): Promise<Invoice> {
+export async function saveInvoice(invoice: Invoice, executor?: Executor): Promise<Invoice> {
   await ensureSchema();
   const now = new Date();
-  const rows = await sql()`
+  const rows = await (executor ?? sql())`
     INSERT INTO invoices (
       id, number, status, customer, line_items, subtotal, tax_rate, tax_amount,
       discount, total, currency, notes, issue_date, due_date, bank_accounts, created_at, updated_at
@@ -837,15 +986,6 @@ export async function deleteInvoice(id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-export async function getNextInvoiceNumber(): Promise<string> {
-  await ensureSchema();
-  const rows = await sql()`SELECT number FROM invoices ORDER BY created_at DESC LIMIT 1`;
-  if (rows.length === 0) return 'INV-0001';
-  const last = String(rows[0].number ?? 'INV-0000');
-  const num = parseInt(last.replace('INV-', ''), 10) || 0;
-  return `INV-${String(num + 1).padStart(4, '0')}`;
-}
-
 // ─── Quotes ───
 
 function rowToQuote(row: Record<string, unknown>): Quote {
@@ -884,10 +1024,10 @@ export async function getQuote(id: string): Promise<Quote | null> {
   return rows.length > 0 ? rowToQuote(rows[0]) : null;
 }
 
-export async function saveQuote(quote: Quote): Promise<Quote> {
+export async function saveQuote(quote: Quote, executor?: Executor): Promise<Quote> {
   await ensureSchema();
   const now = new Date();
-  const rows = await sql()`
+  const rows = await (executor ?? sql())`
     INSERT INTO quotes (
       id, number, status, customer, line_items, subtotal, tax_rate, tax_amount,
       discount, total, currency, notes, issue_date, valid_until, bank_accounts, created_at, updated_at
@@ -937,15 +1077,6 @@ export async function deleteQuote(id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-export async function getNextQuoteNumber(): Promise<string> {
-  await ensureSchema();
-  const rows = await sql()`SELECT number FROM quotes ORDER BY created_at DESC LIMIT 1`;
-  if (rows.length === 0) return 'QUO-0001';
-  const last = String(rows[0].number ?? 'QUO-0000');
-  const num = parseInt(last.replace('QUO-', ''), 10) || 0;
-  return `QUO-${String(num + 1).padStart(4, '0')}`;
-}
-
 // ─── Receipts ───
 
 function rowToReceipt(row: Record<string, unknown>): Receipt {
@@ -982,10 +1113,10 @@ export async function getReceipt(id: string): Promise<Receipt | null> {
   return rows.length > 0 ? rowToReceipt(rows[0]) : null;
 }
 
-export async function saveReceipt(receipt: Receipt): Promise<Receipt> {
+export async function saveReceipt(receipt: Receipt, executor?: Executor): Promise<Receipt> {
   await ensureSchema();
   const now = new Date();
-  const rows = await sql()`
+  const rows = await (executor ?? sql())`
     INSERT INTO receipts (
       id, number, invoice_id, customer, line_items, subtotal, tax_rate, tax_amount,
       discount, total, currency, payment_method, notes, paid_at, created_at
@@ -1029,15 +1160,6 @@ export async function deleteReceipt(id: string): Promise<boolean> {
   await ensureSchema();
   const rows = await sql()`DELETE FROM receipts WHERE id = ${id} RETURNING id`;
   return rows.length > 0;
-}
-
-export async function getNextReceiptNumber(): Promise<string> {
-  await ensureSchema();
-  const rows = await sql()`SELECT number FROM receipts ORDER BY created_at DESC LIMIT 1`;
-  if (rows.length === 0) return 'REC-0001';
-  const last = String(rows[0].number ?? 'REC-0000');
-  const num = parseInt(last.replace('REC-', ''), 10) || 0;
-  return `REC-${String(num + 1).padStart(4, '0')}`;
 }
 
 // ─── Company Profile ───
@@ -1344,10 +1466,10 @@ export async function getDeliveryNote(id: string): Promise<DeliveryNote | null> 
   return rows.length > 0 ? rowToDeliveryNote(rows[0]) : null;
 }
 
-export async function saveDeliveryNote(dn: DeliveryNote): Promise<DeliveryNote> {
+export async function saveDeliveryNote(dn: DeliveryNote, executor?: Executor): Promise<DeliveryNote> {
   await ensureSchema();
   const now = new Date();
-  const rows = await sql()`
+  const rows = await (executor ?? sql())`
     INSERT INTO delivery_notes (
       id, number, status, customer, delivery_address, line_items, subtotal, tax_rate,
       tax_amount, discount, total, currency, notes, invoice_ref, issue_date,
@@ -1398,15 +1520,6 @@ export async function deleteDeliveryNote(id: string): Promise<boolean> {
   await ensureSchema();
   const rows = await sql()`DELETE FROM delivery_notes WHERE id = ${id} RETURNING id`;
   return rows.length > 0;
-}
-
-export async function getNextDeliveryNoteNumber(): Promise<string> {
-  await ensureSchema();
-  const rows = await sql()`SELECT number FROM delivery_notes ORDER BY created_at DESC LIMIT 1`;
-  if (rows.length === 0) return 'DN-0001';
-  const last = String(rows[0].number ?? 'DN-0000');
-  const num = parseInt(last.replace('DN-', ''), 10) || 0;
-  return `DN-${String(num + 1).padStart(4, '0')}`;
 }
 
 function clampDays(days: number | undefined): number {

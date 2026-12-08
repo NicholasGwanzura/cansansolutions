@@ -9,7 +9,7 @@ import {
   SalesDocument,
   type SalesDocumentData,
 } from '@/components/pdf/documents/sales-document';
-import type { CompanyProfile, Invoice, Quote } from '@/lib/types';
+import type { CompanyProfile, DeliveryNote, Invoice, Quote, Receipt } from '@/lib/types';
 
 const LOGO_MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -77,6 +77,57 @@ export function quoteToSalesData(quote: Quote, company: CompanyProfile): SalesDo
     issueDate: quote.issueDate,
     secondaryDate: quote.validUntil,
     bankAccounts: quote.bankAccounts ?? company.bankAccounts ?? [],
+  };
+}
+
+export function deliveryNoteToSalesData(note: DeliveryNote): SalesDocumentData {
+  return {
+    kind: 'delivery',
+    number: note.number,
+    status: note.status,
+    customer: note.customer,
+    lineItems: note.lineItems,
+    subtotal: note.subtotal,
+    taxRate: note.taxRate,
+    taxAmount: note.taxAmount,
+    discount: note.discount,
+    total: note.total,
+    currency: note.currency,
+    notes: note.notes,
+    issueDate: note.issueDate,
+    secondaryDate: note.deliveryDate ?? '',
+    deliveryAddress: note.deliveryAddress,
+    invoiceRef: note.invoiceRef,
+    bankAccounts: [],
+  };
+}
+
+const PAYMENT_LABELS: Record<Receipt['paymentMethod'], string> = {
+  cash: 'Cash',
+  card: 'Card',
+  bank_transfer: 'Bank transfer',
+  mobile_money: 'Mobile money',
+  other: 'Other',
+};
+
+export function receiptToSalesData(receipt: Receipt): SalesDocumentData {
+  return {
+    kind: 'receipt',
+    number: receipt.number,
+    status: 'paid',
+    customer: receipt.customer,
+    lineItems: receipt.lineItems,
+    subtotal: receipt.subtotal,
+    taxRate: receipt.taxRate,
+    taxAmount: receipt.taxAmount,
+    discount: receipt.discount,
+    total: receipt.total,
+    currency: receipt.currency,
+    notes: receipt.notes,
+    issueDate: receipt.paidAt,
+    secondaryDate: receipt.paidAt,
+    paymentMethod: PAYMENT_LABELS[receipt.paymentMethod] ?? receipt.paymentMethod,
+    bankAccounts: [],
   };
 }
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
@@ -439,7 +440,7 @@ function NavLink({
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
-      className={`group relative flex h-8 items-center gap-2.5 rounded-button px-2.5 text-[13px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
+      className={`group relative flex h-11 items-center gap-2.5 rounded-button px-3 text-sm lg:h-8 lg:px-2.5 lg:text-[13px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 ${
         active
           ? 'bg-white/[0.08] text-white'
           : 'text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100'
@@ -469,14 +470,14 @@ function SidebarBody({ pathname, onNavigate }: { pathname: string; onNavigate?: 
             className="h-5 w-auto object-contain"
           />
         </span>
-        <span className="rounded border border-zinc-700 px-1.5 py-px text-[9px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+        <span className="rounded border border-zinc-700 px-1.5 py-px text-xs font-semibold uppercase tracking-[0.14em] text-zinc-400">
           Admin
         </span>
       </div>
       <nav aria-label="Admin" className="flex-1 space-y-3.5 overflow-y-auto px-2.5 pb-4 pt-1 [scrollbar-color:#3f3f46_transparent] [scrollbar-width:thin]">
         {NAV_SECTIONS.map((section) => (
           <div key={section.label}>
-            <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-600">
+            <p className="px-2.5 pb-1 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-600">
               {section.label}
             </p>
             <div className="space-y-px">
@@ -503,11 +504,26 @@ export default function AdminSidebar({
 }) {
   const pathname = usePathname();
 
+  // Mobile drawer: Escape closes it and the page behind doesn't scroll.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onMobileClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [mobileOpen, onMobileClose]);
+
   return (
     <>
       {mobileOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
-          <aside className="flex h-full w-64 flex-col bg-zinc-950 text-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <aside className="flex h-[100dvh] w-64 flex-col bg-zinc-950 text-white shadow-2xl">
             <SidebarBody pathname={pathname} onNavigate={onMobileClose} />
           </aside>
           <button

@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
+import { errorResponse } from '@/lib/api-errors';
+import {
+  bankAccounts,
+  currency,
+  customer,
+  dateOnly,
+  documentTotals,
+  lineItems,
+  note,
+  ValidationError,
+} from '@/lib/api-validation';
 import type { Quote } from '@/lib/types';
 import { getQuote, saveQuote, deleteQuote } from '@/lib/db';
-import { bankAccounts, ValidationError } from '@/lib/api-validation';
+
+const QUOTE_STATUSES: Quote['status'][] = ['draft', 'sent', 'accepted', 'rejected', 'expired'];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!(await checkAdminAuth(req))) {
@@ -24,27 +36,29 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const existing = await getQuote(id);
     if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const body = await req.json() as Partial<Quote>;
-    const lineItems = (body.lineItems || existing.lineItems).map((item) => ({
-      ...item,
-      total: item.quantity * item.unitPrice,
-    }));
-    const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
-    const taxRate = body.taxRate ?? existing.taxRate;
-    const discount = body.discount ?? existing.discount;
-    const taxAmount = subtotal * taxRate / 100;
-    const total = subtotal + taxAmount - discount;
+    const body = (await req.json()) as Partial<Quote>;
+    const items = lineItems(body.lineItems ?? existing.lineItems);
+    const totals = documentTotals(
+      items,
+      body.taxRate ?? existing.taxRate,
+      body.discount ?? existing.discount,
+    );
+    const status = body.status ?? existing.status;
+    if (!QUOTE_STATUSES.includes(status)) throw new ValidationError('Invalid quote status');
+    const number = typeof body.number === 'string' && body.number.trim() ? body.number.trim().slice(0, 40) : existing.number;
 
     const merged: Quote = {
       ...existing,
-      ...body,
       id,
-      lineItems,
-      subtotal,
-      taxRate,
-      taxAmount,
-      discount,
-      total,
+      number,
+      status,
+      customer: customer(body.customer ?? existing.customer),
+      lineItems: items,
+      ...totals,
+      currency: currency(body.currency ?? existing.currency),
+      notes: note(body.notes ?? existing.notes),
+      issueDate: dateOnly(body.issueDate ?? existing.issueDate, 'Issue date'),
+      validUntil: dateOnly(body.validUntil ?? existing.validUntil, 'Valid until'),
       bankAccounts: bankAccounts(
         'bankAccounts' in body ? body.bankAccounts : existing.bankAccounts,
       ),
@@ -54,11 +68,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const saved = await saveQuote(merged);
     return NextResponse.json(saved);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to update quote';
-    return NextResponse.json(
-      { error: message },
-      { status: error instanceof ValidationError ? 400 : 500 },
-    );
+    return errorResponse(error, 'Failed to update quote');
   }
 }
 

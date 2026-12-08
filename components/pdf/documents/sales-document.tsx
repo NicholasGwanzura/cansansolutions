@@ -7,13 +7,14 @@ import { Fixed, Image, Text, View } from '@/lib/pdf-primitives';
 import { professionalTheme } from '@/lib/pdf-themes/professional';
 import type { PdfcnTheme } from '@/types/pdf-themes';
 import type { BankAccount, CompanyProfile, CustomerInfo, LineItem } from '@/lib/types';
+import { formatDate } from '@/lib/format-date';
 
 /**
  * Real (vector, selectable-text) PDF for invoices and quotes, rendered on the
  * server with Forme. Built from pdfcn components (see components/pdf/*).
  */
 
-export type SalesDocumentKind = 'invoice' | 'quote';
+export type SalesDocumentKind = 'invoice' | 'quote' | 'receipt' | 'delivery';
 
 export type SalesDocumentData = {
   kind: SalesDocumentKind;
@@ -29,8 +30,13 @@ export type SalesDocumentData = {
   currency: string;
   notes?: string;
   issueDate: string;
-  /** Due date for invoices, "valid until" for quotes. */
+  /** Due date for invoices, "valid until" for quotes. Unused for receipts. */
   secondaryDate: string;
+  /** Receipts only: how the payment was made. */
+  paymentMethod?: string;
+  /** Delivery notes only. */
+  deliveryAddress?: string;
+  invoiceRef?: string;
   bankAccounts: BankAccount[];
 };
 
@@ -72,19 +78,6 @@ export function formatMoney(amount: number, currency: string): string {
   }
 }
 
-function formatDate(value: string): string {
-  if (!value) return '';
-  const date = new Date(`${value.slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        timeZone: 'UTC',
-      });
-}
-
 const label = {
   color: '#71717a',
   fontSize: 7.5,
@@ -106,7 +99,9 @@ function SalesDocumentContent({
   logoSrc?: string;
 }) {
   const isInvoice = data.kind === 'invoice';
-  const title = isInvoice ? 'Invoice' : 'Quotation';
+  const isReceipt = data.kind === 'receipt';
+  const isDelivery = data.kind === 'delivery';
+  const title = isInvoice ? 'Invoice' : isReceipt ? 'Receipt' : isDelivery ? 'Delivery Note' : 'Quotation';
   const status = STATUS_COLORS[data.status] ?? STATUS_COLORS.draft;
   const money = (value: number) => formatMoney(value, data.currency);
   const companyAddress = [company.addressLine1, company.addressLine2, [company.city, company.country].filter(Boolean).join(', ')]
@@ -215,12 +210,16 @@ function SalesDocumentContent({
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={label}>{isInvoice ? 'Bill to' : 'Prepared for'}</Text>
+            <Text style={label}>{isInvoice ? 'Bill to' : isReceipt ? 'Received from' : isDelivery ? 'Deliver to' : 'Prepared for'}</Text>
             <Text style={{ color: '#18181b', fontSize: 10.5, fontWeight: 700, marginBottom: 2 }}>
               {data.customer.name}
             </Text>
             {data.customer.company ? <Text style={small}>{data.customer.company}</Text> : null}
-            {data.customer.address ? <Text style={small}>{data.customer.address}</Text> : null}
+            {isDelivery && data.deliveryAddress ? (
+              <Text style={small}>{data.deliveryAddress}</Text>
+            ) : data.customer.address ? (
+              <Text style={small}>{data.customer.address}</Text>
+            ) : null}
             {[data.customer.phone, data.customer.email].filter(Boolean).length > 0 ? (
               <Text style={small}>{[data.customer.phone, data.customer.email].filter(Boolean).join('  ·  ')}</Text>
             ) : null}
@@ -229,11 +228,28 @@ function SalesDocumentContent({
             <Text style={label}>Details</Text>
             <KeyValue
               size="sm"
-              items={[
-                { key: 'Issue date', value: formatDate(data.issueDate) },
-                { key: isInvoice ? 'Due date' : 'Valid until', value: formatDate(data.secondaryDate) },
-                { key: 'Currency', value: data.currency },
-              ]}
+              items={
+                isDelivery
+                  ? [
+                      { key: 'Issue date', value: formatDate(data.issueDate) },
+                      { key: 'Delivery date', value: formatDate(data.secondaryDate) },
+                      { key: 'Invoice ref', value: data.invoiceRef ?? '' },
+                    ]
+                  : isReceipt
+                  ? [
+                      { key: 'Paid on', value: formatDate(data.issueDate) },
+                      { key: 'Payment method', value: data.paymentMethod ?? '' },
+                      { key: 'Currency', value: data.currency },
+                    ]
+                  : [
+                      { key: 'Issue date', value: formatDate(data.issueDate) },
+                      {
+                        key: isInvoice ? 'Due date' : 'Valid until',
+                        value: formatDate(data.secondaryDate),
+                      },
+                      { key: 'Currency', value: data.currency },
+                    ]
+              }
               boldValue
             />
           </View>
@@ -243,25 +259,34 @@ function SalesDocumentContent({
         <Table variant="primary-header" zebraStripe>
           <TableHeader>
             <TableRow header>
-              <TableCell header width="52%">Description</TableCell>
-              <TableCell header width="10%" align="center">Qty</TableCell>
-              <TableCell header width="19%" align="right">Unit price</TableCell>
-              <TableCell header width="19%" align="right">Amount</TableCell>
+              <TableCell header width={isDelivery ? '80%' : '52%'}>Description</TableCell>
+              <TableCell header width={isDelivery ? '20%' : '10%'} align="center">Qty</TableCell>
+              {!isDelivery ? (
+                <TableCell header width="19%" align="right">Unit price</TableCell>
+              ) : null}
+              {!isDelivery ? (
+                <TableCell header width="19%" align="right">Amount</TableCell>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {data.lineItems.map((item, index) => (
               <TableRow key={item.id || index} stripe={index % 2 === 1}>
-                <TableCell width="52%">{item.description}</TableCell>
-                <TableCell width="10%" align="center">{String(item.quantity)}</TableCell>
-                <TableCell width="19%" align="right">{money(item.unitPrice)}</TableCell>
-                <TableCell width="19%" align="right">{money(item.total)}</TableCell>
+                <TableCell width={isDelivery ? '80%' : '52%'}>{item.description}</TableCell>
+                <TableCell width={isDelivery ? '20%' : '10%'} align="center">{String(item.quantity)}</TableCell>
+                {!isDelivery ? (
+                  <TableCell width="19%" align="right">{money(item.unitPrice)}</TableCell>
+                ) : null}
+                {!isDelivery ? (
+                  <TableCell width="19%" align="right">{money(item.total)}</TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>
         </Table>
 
         {/* Totals */}
+        {!isDelivery ? (
         <View wrap={false} style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 14 }}>
           <View style={{ width: 230 }}>
             <KeyValue size="sm" items={totals} divided dividerColor="border" dividerThickness={0.5} />
@@ -278,16 +303,23 @@ function SalesDocumentContent({
               }}
             >
               <Text style={{ color: '#ffffff', fontSize: 9, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase' }}>
-                {isInvoice ? (data.status === 'paid' ? 'Total paid' : 'Total due') : 'Quote total'}
+                {isReceipt
+                  ? 'Total paid'
+                  : isInvoice
+                    ? data.status === 'paid'
+                      ? 'Total paid'
+                      : 'Total due'
+                    : 'Quote total'}
               </Text>
               <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: 700 }}>{money(data.total)}</Text>
             </View>
           </View>
         </View>
+        ) : null}
 
         {/* Payment + notes */}
         <View wrap={false} style={{ flexDirection: 'row', gap: 16, marginTop: 24 }}>
-          {data.bankAccounts.length > 0 ? (
+          {!isReceipt && !isDelivery && data.bankAccounts.length > 0 ? (
             <View style={{ backgroundColor: '#f4f4f5', borderRadius: 4, flex: 1, padding: 12 }}>
               <Text style={label}>{isInvoice ? 'Pay by bank transfer' : 'Bank details'}</Text>
               <Text style={{ ...small, color: '#18181b', fontWeight: 700, marginBottom: 6 }}>

@@ -1,10 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { Product, Client, CompanyProfile, LineItem, CustomerInfo, PaymentMethod, Invoice, Receipt } from '@/lib/types';
+import type { Product, Client, LineItem, CustomerInfo, PaymentMethod, Invoice, Receipt } from '@/lib/types';
+import { CURRENCIES } from '@/lib/currencies';
+import { adminFetch, errorMessage, responseError } from '@/lib/admin-api';
+import { computeTotals, formatCurrency, round2 } from '@/lib/money';
 import AdminLayout from '../components/AdminLayout';
 import { Icon } from '@/components/icons';
+import { Notice } from '../components/ui';
 
 const WALK_IN: CustomerInfo = { name: 'Walk-in Customer', email: '', phone: '', address: '' };
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'mobile_money', 'other'];
@@ -16,9 +20,7 @@ const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   other: 'Other',
 };
 
-function fmt(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
-}
+const fmt = formatCurrency;
 
 function newLineId() {
   return `li-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -29,7 +31,6 @@ type SaleResult = { invoice: Invoice; receipt: Receipt };
 function POS() {
   const [products, setProducts] = useState<Product[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
-  const [company, setCompany] = useState<CompanyProfile | null>(null);
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<LineItem[]>([]);
   const [client, setClient] = useState<Client | null>(null);
@@ -41,15 +42,14 @@ function POS() {
   const [clientSearch, setClientSearch] = useState('');
   const [posting, setPosting] = useState(false);
   const [message, setMessage] = useState('');
+  const dismissMessage = useCallback(() => setMessage(''), []);
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [lastSale, setLastSale] = useState<SaleResult | null>(null);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/products').then((r) => r.ok ? r.json() : []).then(setProducts).catch(() => {});
-    fetch('/api/admin/clients').then((r) => r.ok ? r.json() : []).then(setClients).catch(() => {});
-    fetch('/api/admin/company').then((r) => r.ok ? r.json() : null).then((d) => {
-      if (d) setCompany(d);
-    }).catch(() => {});
+    fetch('/api/products').then((r) => r.ok ? r.json() : []).then(setProducts).catch(() => setMessage("Couldn't load products. Check your connection."));
+    adminFetch('/api/admin/clients').then((r) => r.ok ? r.json() : []).then(setClients).catch(() => {});
   }, []);
 
   const filteredProducts = useMemo(() => {
@@ -63,9 +63,9 @@ function POS() {
     ).slice(0, 48);
   }, [products, search]);
 
-  const subtotal = cart.reduce((s, li) => s + li.total, 0);
-  const taxAmount = (subtotal * taxRate) / 100;
-  const total = Math.max(0, subtotal + taxAmount - discount);
+  const totals = computeTotals(cart.map((li) => li.total), taxRate, Math.min(discount, round2(cart.reduce((s, li) => s + li.total, 0))));
+  const { subtotal, total } = totals;
+  const discountCapped = discount > subtotal;
 
   const addToCart = (p: Product) => {
     setCart((prev) => {
@@ -73,11 +73,11 @@ function POS() {
       if (existing) {
         return prev.map((li) =>
           li.id === existing.id
-            ? { ...li, quantity: li.quantity + 1, total: (li.quantity + 1) * li.unitPrice }
+            ? { ...li, quantity: li.quantity + 1, total: round2((li.quantity + 1) * li.unitPrice) }
             : li,
         );
       }
-      return [...prev, { id: newLineId(), description: p.name, quantity: 1, unitPrice: p.price, total: p.price }];
+      return [...prev, { id: newLineId(), description: p.name, quantity: 1, unitPrice: p.price, total: round2(p.price) }];
     });
     if (currency !== p.currency) setCurrency(p.currency);
   };
@@ -87,11 +87,11 @@ function POS() {
       setCart((prev) => prev.filter((li) => li.id !== id));
       return;
     }
-    setCart((prev) => prev.map((li) => (li.id === id ? { ...li, quantity: qty, total: qty * li.unitPrice } : li)));
+    setCart((prev) => prev.map((li) => (li.id === id ? { ...li, quantity: qty, total: round2(qty * li.unitPrice) } : li)));
   };
 
   const updatePrice = (id: string, price: number) => {
-    setCart((prev) => prev.map((li) => (li.id === id ? { ...li, unitPrice: price, total: li.quantity * price } : li)));
+    setCart((prev) => prev.map((li) => (li.id === id ? { ...li, unitPrice: price, total: round2(li.quantity * price) } : li)));
   };
 
   const removeItem = (id: string) => {
@@ -99,6 +99,7 @@ function POS() {
   };
 
   const clearSale = () => {
+    setQtyDrafts({});
     setCart([]);
     setDiscount(0);
     setClient(null);
@@ -109,54 +110,32 @@ function POS() {
 
   const completeSale = async () => {
     if (cart.length === 0) return;
+    if (cart.some((li) => !(li.quantity > 0))) {
+      setMessage('Every item needs a quantity greater than 0.');
+      return;
+    }
     setPosting(true);
     setMessage('');
     try {
       const customer: CustomerInfo = client
         ? { name: client.name, email: client.email, phone: client.phone, address: client.address, company: client.company || '' }
         : WALK_IN;
-      const today = new Date().toISOString().slice(0, 10);
-      const invoicePayload: Partial<Invoice> = {
-        status: 'paid',
-        customer,
-        lineItems: cart,
-        taxRate,
-        discount,
-        currency,
-        issueDate: today,
-        dueDate: today,
-      };
-      const invRes = await fetch('/api/admin/invoices', {
+      // One request creates the paid invoice and its receipt in a single
+      // database transaction, so a failure never leaves half a sale behind.
+      const res = await adminFetch('/api/admin/pos/sale', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(invoicePayload),
+        body: JSON.stringify({ customer, lineItems: cart, taxRate, discount: Math.min(discount, subtotal), currency, paymentMethod }),
       });
-      if (!invRes.ok) throw new Error('Invoice create failed');
-      const invoice = await invRes.json() as Invoice;
-
-      const receiptPayload: Partial<Receipt> = {
-        invoiceId: invoice.id,
-        customer,
-        lineItems: cart,
-        taxRate,
-        discount,
-        currency,
-        paymentMethod,
-        paidAt: today,
-      };
-      const recRes = await fetch('/api/admin/receipts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(receiptPayload),
-      });
-      if (!recRes.ok) throw new Error('Receipt create failed');
-      const receipt = await recRes.json() as Receipt;
-
-      setLastSale({ invoice, receipt });
+      if (!res.ok) {
+        setMessage(await responseError(res, 'The sale could not be completed. Nothing was saved.'));
+        return;
+      }
+      setLastSale((await res.json()) as SaleResult);
       setCart([]);
       setDiscount(0);
-    } catch {
-      setMessage('Sale failed. Please try again.');
+    } catch (error) {
+      setMessage(errorMessage(error, 'The sale could not be completed. Check your connection; nothing was saved.'));
     } finally {
       setPosting(false);
     }
@@ -166,8 +145,13 @@ function POS() {
     if (!lastSale) return;
     setDownloading(true);
     try {
-      const { downloadElementAsPdf } = await import('@/lib/pdf');
-      await downloadElementAsPdf('pos-receipt-print', `${lastSale.receipt.number}.pdf`);
+      const { downloadServerPdf } = await import('@/lib/pdf');
+      await downloadServerPdf(
+        `/api/admin/receipts/${encodeURIComponent(lastSale.receipt.id)}/pdf?download=1`,
+        `${lastSale.receipt.number}.pdf`,
+      );
+    } catch (error) {
+      setMessage(errorMessage(error, 'Failed to generate the receipt PDF'));
     } finally {
       setDownloading(false);
     }
@@ -181,7 +165,8 @@ function POS() {
 
   return (
     <AdminLayout>
-      <main className="flex flex-col pb-20 lg:h-[calc(100vh-3.5rem)] lg:flex-row lg:pb-0">
+      <main className="flex flex-col pb-24 lg:h-[calc(100dvh-3.5rem)] lg:flex-row lg:pb-0">
+        <Notice message={message} onDismiss={dismissMessage} />
         {/* Product catalog */}
         <section className="flex flex-col border-b border-zinc-200 bg-zinc-50 lg:min-h-0 lg:flex-1 lg:border-b-0 lg:border-r">
           <div className="border-b border-zinc-200 bg-white p-4">
@@ -208,7 +193,7 @@ function POS() {
                     className="group flex flex-col rounded-lg border border-zinc-200 bg-white p-3 text-left shadow-sm transition hover:border-red-400 hover:shadow-md"
                   >
                     <p className="line-clamp-2 text-sm font-semibold text-zinc-900">{p.name}</p>
-                    {p.category && <p className="mt-0.5 text-[11px] uppercase tracking-wide text-zinc-400">{p.category}</p>}
+                    {p.category && <p className="mt-0.5 text-xs uppercase tracking-wide text-zinc-400">{p.category}</p>}
                     <p className="mt-auto pt-3 text-base font-bold text-red-600">{fmt(p.price, p.currency)}</p>
                   </button>
                 ))}
@@ -221,7 +206,7 @@ function POS() {
         <aside id="pos-cart" className="flex w-full scroll-mt-16 flex-col bg-white lg:w-[400px] xl:w-[440px]">
           <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">Current Sale</p>
+              <p className="text-xs font-bold uppercase tracking-widest text-zinc-400">Current Sale</p>
               <button
                 type="button"
                 onClick={() => { setClientPicker(true); setClientSearch(''); }}
@@ -231,14 +216,14 @@ function POS() {
               </button>
             </div>
             {cart.length > 0 && (
-              <button onClick={clearSale} className="text-xs text-zinc-500 hover:text-red-600">Clear</button>
+              <button onClick={clearSale} className="min-h-11 px-2 text-sm text-zinc-500 hover:text-red-600">Clear</button>
             )}
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-3">
             {lastSale ? (
               <div className="rounded-xl border border-green-200 bg-green-50 p-4">
-                <p className="text-[11px] font-bold uppercase tracking-widest text-green-700">Sale Complete</p>
+                <p className="text-xs font-bold uppercase tracking-widest text-green-700">Sale Complete</p>
                 <p className="mt-1 text-lg font-bold text-green-900">{lastSale.receipt.number}</p>
                 <p className="text-sm text-green-800">{fmt(lastSale.receipt.total, lastSale.receipt.currency)} · {PAYMENT_LABELS[lastSale.receipt.paymentMethod]}</p>
                 <div className="mt-4 space-y-2">
@@ -256,7 +241,7 @@ function POS() {
                     New Sale
                   </button>
                   <Link
-                    href={`/admin/invoices`}
+                    href="/admin/invoices"
                     className="block text-center text-xs text-zinc-500 hover:text-zinc-700"
                   >
                     Invoice {lastSale.invoice.number} →
@@ -276,27 +261,39 @@ function POS() {
                   <div key={li.id} className="rounded-lg border border-zinc-100 bg-white p-3">
                     <div className="flex items-start justify-between gap-2">
                       <p className="flex-1 text-sm font-medium text-zinc-900">{li.description}</p>
-                      <button onClick={() => removeItem(li.id)} className="text-zinc-300 hover:text-red-500" aria-label="Remove"><Icon name="xMark" className="h-4 w-4" /></button>
+                      <button onClick={() => removeItem(li.id)} className="-m-2 inline-flex h-11 w-11 items-center justify-center text-zinc-400 hover:text-red-500" aria-label={`Remove ${li.description}`}><Icon name="xMark" className="h-4 w-4" /></button>
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2">
                       <div className="flex items-center rounded-lg border border-zinc-200">
-                        <button onClick={() => updateQty(li.id, li.quantity - 1)} className="px-2.5 py-1 text-zinc-500 hover:bg-zinc-50">−</button>
+                        <button onClick={() => updateQty(li.id, li.quantity - 1)} aria-label="Decrease quantity" className="h-11 w-11 text-zinc-500 hover:bg-zinc-50 lg:h-9 lg:w-9">−</button>
                         <input
                           type="number"
-                          min="1"
-                          value={li.quantity}
-                          onChange={(e) => updateQty(li.id, Math.max(1, parseInt(e.target.value || '1', 10)))}
-                          className="w-10 border-x border-zinc-200 py-1 text-center text-sm focus:outline-none"
+                          step="any"
+                          min="0"
+                          inputMode="decimal"
+                          aria-label={`Quantity for ${li.description}`}
+                          value={qtyDrafts[li.id] ?? String(li.quantity)}
+                          onChange={(e) => {
+                            setQtyDrafts((prev) => ({ ...prev, [li.id]: e.target.value }));
+                            const n = parseFloat(e.target.value);
+                            setCart((prev) => prev.map((x) => (x.id === li.id ? { ...x, quantity: Number.isFinite(n) ? n : 0, total: round2((Number.isFinite(n) ? n : 0) * x.unitPrice) } : x)));
+                          }}
+                          onBlur={() =>
+                            setQtyDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== li.id)))
+                          }
+                          className="h-11 w-14 border-x border-zinc-200 text-center text-sm focus:outline-none lg:h-9"
                         />
-                        <button onClick={() => updateQty(li.id, li.quantity + 1)} className="px-2.5 py-1 text-zinc-500 hover:bg-zinc-50">+</button>
+                        <button onClick={() => updateQty(li.id, li.quantity + 1)} aria-label="Increase quantity" className="h-11 w-11 text-zinc-500 hover:bg-zinc-50 lg:h-9 lg:w-9">+</button>
                       </div>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         value={li.unitPrice}
+                        inputMode="decimal"
+                        aria-label={`Price for ${li.description}`}
                         onChange={(e) => updatePrice(li.id, parseFloat(e.target.value) || 0)}
-                        className="w-24 rounded-lg border border-zinc-200 px-2 py-1 text-right text-sm focus:outline-none focus:ring-1 focus:ring-red-500"
+                        className="h-11 w-24 rounded-lg lg:h-9 border border-zinc-200 px-2 py-1 text-right text-sm focus:outline-none focus:ring-1 focus:ring-red-500"
                       />
                       <p className="w-24 text-right text-sm font-semibold text-zinc-900">{fmt(li.total, currency)}</p>
                     </div>
@@ -319,10 +316,12 @@ function POS() {
                   <input
                     type="number"
                     min="0"
-                    step="0.01"
+                    step="any"
+                    inputMode="decimal"
+                    aria-label="Tax rate percent"
                     value={taxRate}
                     onChange={(e) => setTaxRate(parseFloat(e.target.value) || 0)}
-                    className="w-16 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-right text-xs"
+                    className="h-11 w-20 rounded-lg border border-zinc-200 bg-white px-2 text-right text-sm lg:h-9"
                   />
                 </div>
                 <div className="flex items-center justify-between text-zinc-500">
@@ -330,12 +329,15 @@ function POS() {
                   <input
                     type="number"
                     min="0"
-                    step="0.01"
+                    step="any"
+                    inputMode="decimal"
+                    aria-label="Discount"
                     value={discount}
-                    onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
-                    className="w-20 rounded-lg border border-zinc-200 bg-white px-2 py-0.5 text-right text-xs"
+                    onChange={(e) => setDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                    className="h-11 w-24 rounded-lg border border-zinc-200 bg-white px-2 text-right text-sm lg:h-9"
                   />
                 </div>
+                {discountCapped ? <p className="text-xs text-amber-700">Discount is capped at the subtotal.</p> : null}
                 <div className="flex items-center justify-between pt-1 border-t border-zinc-200">
                   <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Total</span>
                   <span className="text-xl font-bold text-zinc-900">{fmt(total, currency)}</span>
@@ -348,7 +350,7 @@ function POS() {
                   onChange={(e) => setCurrency(e.target.value)}
                   className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
                 >
-                  {['USD', 'ZWL', 'ZAR', 'KES'].map((c) => <option key={c} value={c}>{c}</option>)}
+                  {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
                 <select
                   value={paymentMethod}
@@ -358,8 +360,6 @@ function POS() {
                   {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{PAYMENT_LABELS[m]}</option>)}
                 </select>
               </div>
-
-              {message && <p className="text-center text-sm text-red-600">{message}</p>}
 
               <button
                 onClick={completeSale}
@@ -375,10 +375,10 @@ function POS() {
         {/* Client picker modal */}
         {clientPicker && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-            <div className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div role="dialog" aria-modal="true" aria-label="Select customer" className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
               <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
                 <h3 className="font-semibold text-zinc-900">Select Customer</h3>
-                <button aria-label="Close" onClick={() => setClientPicker(false)} className="text-zinc-400 hover:text-zinc-600"><Icon name="xMark" className="h-4 w-4" /></button>
+                <button aria-label="Close" onClick={() => setClientPicker(false)} className="-mr-2 inline-flex h-11 w-11 items-center justify-center text-zinc-500 hover:text-zinc-700"><Icon name="xMark" className="h-4 w-4" /></button>
               </div>
               <div className="p-4 space-y-3 flex-1 overflow-y-auto">
                 <input
@@ -419,102 +419,9 @@ function POS() {
           </div>
         )}
 
-        {/* Hidden receipt for PDF capture */}
-        {lastSale && (
-          <div className="fixed left-[-10000px] top-0" aria-hidden>
-            <div id="pos-receipt-print" className="bg-white p-10" style={{ width: '800px' }}>
-              <div className="h-1.5 bg-red-600 -mx-10 -mt-10 mb-8" />
-              <div className="mb-10 flex items-start justify-between">
-                <div>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={company?.logoUrl || '/images/brand/cansan-logo.png'} alt={company?.name || 'Cansan Solutions'} className="mb-3 h-14 w-auto object-contain" />
-                  <p className="text-[11px] text-zinc-400">{company?.tagline || 'Technology Solutions'}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-400 mb-1">Receipt</p>
-                  <p className="text-3xl font-black tracking-tight text-zinc-900">{lastSale.receipt.number}</p>
-                  <span className="mt-2 inline-block rounded bg-green-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-green-700">Paid</span>
-                </div>
-              </div>
-
-              <div className="mb-8 grid grid-cols-3 gap-6 border-b border-zinc-200 pb-8">
-                <div>
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">From</p>
-                  <p className="text-sm font-semibold text-zinc-900">{company?.name || 'Cansan Solutions'}</p>
-                  {company?.phone && <p className="mt-1 text-xs text-zinc-500">{company.phone}</p>}
-                  {company?.email && <p className="text-xs text-zinc-500">{company.email}</p>}
-                </div>
-                <div>
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">Customer</p>
-                  <p className="text-sm font-semibold text-zinc-900">{lastSale.receipt.customer.name}</p>
-                  {lastSale.receipt.customer.phone && <p className="text-xs text-zinc-500">{lastSale.receipt.customer.phone}</p>}
-                </div>
-                <div className="text-right">
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400">Details</p>
-                  <p className="text-xs text-zinc-500">Date</p>
-                  <p className="text-sm font-semibold text-zinc-900">{new Date(lastSale.receipt.paidAt).toLocaleDateString()}</p>
-                  <p className="mt-2 text-xs text-zinc-500">Payment</p>
-                  <p className="text-sm font-semibold text-zinc-900">{PAYMENT_LABELS[lastSale.receipt.paymentMethod]}</p>
-                </div>
-              </div>
-
-              <table className="mb-6 w-full text-sm">
-                <thead>
-                  <tr className="bg-zinc-900 text-white">
-                    <th className="rounded-l px-4 py-2.5 text-left text-[10px] font-bold uppercase tracking-wider">Item</th>
-                    <th className="w-16 px-4 py-2.5 text-center text-[10px] font-bold uppercase tracking-wider">Qty</th>
-                    <th className="w-28 px-4 py-2.5 text-right text-[10px] font-bold uppercase tracking-wider">Price</th>
-                    <th className="w-28 rounded-r px-4 py-2.5 text-right text-[10px] font-bold uppercase tracking-wider">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lastSale.receipt.lineItems.map((li, i) => (
-                    <tr key={li.id} className={i % 2 === 0 ? 'bg-white' : 'bg-zinc-50'}>
-                      <td className="px-4 py-3 text-zinc-800">{li.description}</td>
-                      <td className="px-4 py-3 text-center text-zinc-600">{li.quantity}</td>
-                      <td className="px-4 py-3 text-right text-zinc-600">{fmt(li.unitPrice, lastSale.receipt.currency)}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-zinc-900">{fmt(li.total, lastSale.receipt.currency)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="mb-8 flex justify-end">
-                <div className="w-72 space-y-1 text-sm">
-                  <div className="flex justify-between py-1 border-t border-zinc-100">
-                    <span className="text-zinc-500">Subtotal</span>
-                    <span>{fmt(lastSale.receipt.subtotal, lastSale.receipt.currency)}</span>
-                  </div>
-                  {lastSale.receipt.taxRate > 0 && (
-                    <div className="flex justify-between py-1 border-t border-zinc-100">
-                      <span className="text-zinc-500">Tax ({lastSale.receipt.taxRate}%)</span>
-                      <span>{fmt(lastSale.receipt.taxAmount, lastSale.receipt.currency)}</span>
-                    </div>
-                  )}
-                  {lastSale.receipt.discount > 0 && (
-                    <div className="flex justify-between py-1 border-t border-zinc-100">
-                      <span className="text-zinc-500">Discount</span>
-                      <span className="text-green-600">-{fmt(lastSale.receipt.discount, lastSale.receipt.currency)}</span>
-                    </div>
-                  )}
-                  <div className="mt-1 flex items-center justify-between rounded bg-zinc-900 px-4 py-3 text-white">
-                    <span className="text-sm font-bold uppercase tracking-wide">Paid</span>
-                    <span className="text-xl font-black">{fmt(lastSale.receipt.total, lastSale.receipt.currency)}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="border-t-2 border-zinc-900 pt-4 text-center">
-                <p className="text-sm font-semibold text-zinc-700">Thank you for your business.</p>
-                {company?.website && <p className="text-[11px] text-zinc-400 mt-1">{company.website}</p>}
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Mobile: the cart sits below the catalog, so keep the running total in reach. */}
         {cart.length > 0 && !lastSale ? (
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur lg:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur lg:hidden">
             <button
               type="button"
               onClick={() => document.getElementById('pos-cart')?.scrollIntoView({ behavior: 'smooth' })}

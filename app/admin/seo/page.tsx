@@ -457,7 +457,7 @@ export default function SeoAdminPage() {
                           key={row.label}
                           className="flex items-center gap-3 rounded-lg border border-zinc-100 px-3 py-2"
                         >
-                          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-zinc-600">
+                          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-bold uppercase text-zinc-600">
                             {kind}
                           </span>
                           <p

@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Brand } from '@/lib/types';
 import AdminLayout from '../components/AdminLayout';
 import { Icon } from '@/components/icons';
+import ConfirmModal from '../components/ConfirmModal';
+import { useEditor } from '../components/useEditor';
+import { useDiscardGuard } from '../components/useDiscardGuard';
 
 const EMPTY_BRAND: Brand = {
   id: '',
@@ -174,7 +177,10 @@ function LogoUpload({ value, onChange }: { value: string; onChange: (url: string
 export default function BrandsAdminPage() {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<Brand | null>(null);
+  const editor = useEditor<Brand>();
+  const { value: editing, update: setEditing } = editor;
+  const { requestClose, discardModal } = useDiscardGuard(Boolean(editing), editor.dirty, editor.close);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [authed, setAuthed] = useState(false);
@@ -220,7 +226,7 @@ export default function BrandsAdminPage() {
 
       if (res.ok) {
         setMessage(isNew ? 'Brand created' : 'Brand updated');
-        setEditing(null);
+        editor.close();
         fetchBrands();
       } else {
         const err = await res.json();
@@ -233,8 +239,7 @@ export default function BrandsAdminPage() {
     }
   };
 
-  const remove = async (id: string) => {
-    if (!confirm('Delete this brand logo?')) return;
+  const runRemove = async (id: string) => {
 
     try {
       const res = await fetch('/api/admin/brands', {
@@ -254,6 +259,8 @@ export default function BrandsAdminPage() {
       setMessage('Error deleting brand');
     }
   };
+
+  const remove = (id: string) => setPendingDelete(id);
 
   const handleLogout = async () => {
     await fetch('/api/admin/auth', { method: 'DELETE' });
@@ -284,7 +291,7 @@ export default function BrandsAdminPage() {
               <p className="text-sm text-zinc-500">Upload and order brand logos for the homepage slider</p>
             </div>
           <button
-            onClick={() => setEditing({ ...EMPTY_BRAND, id: `brand-${Date.now()}`, sortOrder: brands.length })}
+            onClick={() => editor.open({ ...EMPTY_BRAND, id: `brand-${Date.now()}`, sortOrder: brands.length })}
             className="flex items-center gap-1.5 rounded-button bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
           >
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -324,7 +331,7 @@ export default function BrandsAdminPage() {
                 </div>
                 <div className="mt-4 flex gap-2">
                   <button
-                    onClick={() => setEditing(brand)}
+                    onClick={() => editor.open(brand)}
                     className="flex-1 rounded-button border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50"
                   >
                     Edit
@@ -343,13 +350,13 @@ export default function BrandsAdminPage() {
 
         {editing ? (
           <div className="fixed inset-0 z-50 flex">
-            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={() => setEditing(null)} />
+            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={requestClose} />
             <div className="flex w-full max-w-md flex-col bg-white shadow-2xl">
               <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
                 <h2 className="font-heading text-sm font-bold text-zinc-900">
                   {editing.id && brands.find((item) => item.id === editing.id) ? 'Edit Brand' : 'New Brand'}
                 </h2>
-                <button aria-label="Close" onClick={() => setEditing(null)} className="text-zinc-400 hover:text-zinc-600"><Icon name="xMark" className="h-4 w-4" /></button>
+                <button aria-label="Close" onClick={requestClose} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700"><Icon name="xMark" className="h-5 w-5" /></button>
               </div>
 
               <form
@@ -394,10 +401,10 @@ export default function BrandsAdminPage() {
                   <span className="text-sm text-zinc-700">Active (Visible on Site)</span>
                 </label>
 
-                <div className="flex gap-2 pt-4">
+                <div className="sticky bottom-0 -mx-5 -mb-5 flex gap-2 border-t border-zinc-200 bg-white px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   <button
                     type="button"
-                    onClick={() => setEditing(null)}
+                    onClick={requestClose}
                     className="flex-1 rounded-lg border border-zinc-200 py-2.5 text-sm font-semibold text-zinc-600"
                   >
                     Cancel
@@ -414,6 +421,18 @@ export default function BrandsAdminPage() {
             </div>
           </div>
         ) : null}
+        {discardModal}
+        <ConfirmModal
+          open={pendingDelete !== null}
+          title="Delete this brand logo?"
+          message="The logo will be removed from the storefront."
+          onConfirm={() => {
+            const id = pendingDelete;
+            setPendingDelete(null);
+            if (id) void runRemove(id);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
       </main>
     </AdminLayout>
   );

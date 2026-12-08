@@ -228,10 +228,13 @@ export default function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center pt-[15vh] bg-black/40 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-start justify-center px-3 pt-[10vh] sm:pt-[15vh] bg-black/40 backdrop-blur-sm"
       onClick={() => setOpen(false)}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search"
         className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
@@ -259,7 +262,7 @@ export default function CommandPalette() {
             placeholder="Jump to invoice, quote, client, product…"
             className="flex-1 py-4 text-sm outline-none placeholder-zinc-400"
           />
-          <kbd className="text-[10px] font-semibold text-zinc-400 border border-zinc-200 rounded px-1.5 py-0.5">
+          <kbd className="hidden text-xs font-semibold text-zinc-400 border border-zinc-200 rounded px-1.5 py-0.5 sm:pointer-fine:inline">
             ESC
           </kbd>
         </div>
@@ -274,12 +277,12 @@ export default function CommandPalette() {
               type="button"
               onMouseEnter={() => setSelected(i)}
               onClick={() => commit(h)}
-              className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition ${
+              className={`flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left transition ${
                 i === activeIndex ? 'bg-zinc-50' : 'hover:bg-zinc-50'
               }`}
             >
               <span
-                className={`shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${KIND_TONE[h.kind]}`}
+                className={`shrink-0 text-xs font-bold uppercase px-1.5 py-0.5 rounded ${KIND_TONE[h.kind]}`}
               >
                 {KIND_LABEL[h.kind]}
               </span>
@@ -288,14 +291,14 @@ export default function CommandPalette() {
                 {h.subtitle && <p className="text-xs text-zinc-500 truncate">{h.subtitle}</p>}
               </div>
               {i === activeIndex && (
-                <kbd className="text-[10px] font-semibold text-zinc-400 border border-zinc-200 rounded px-1.5 py-0.5">
+                <kbd className="text-xs font-semibold text-zinc-400 border border-zinc-200 rounded px-1.5 py-0.5">
                   ↵
                 </kbd>
               )}
             </button>
           ))}
         </div>
-        <div className="flex items-center justify-between border-t border-zinc-100 px-4 py-2 text-[11px] text-zinc-400">
+        <div className="hidden items-center justify-between border-t border-zinc-100 px-4 py-2 text-xs text-zinc-400 sm:pointer-fine:flex">
           <span>
             Press <kbd className="border border-zinc-200 rounded px-1">↑</kbd>{' '}
             <kbd className="border border-zinc-200 rounded px-1">↓</kbd> to navigate

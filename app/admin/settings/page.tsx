@@ -154,7 +154,7 @@ export default function SettingsPage() {
               <p className="mt-0.5 text-sm text-zinc-500">Printed on invoices, quotes, receipts and delivery notes.</p>
             </div>
             <form onSubmit={saveCompanyProfile} className="space-y-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Brand</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">Brand</p>
               <div className="flex items-end gap-4">
                 <div className="flex-1">
                   <label className="block text-xs font-semibold text-zinc-500 mb-1">Logo URL</label>
@@ -194,7 +194,7 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
-              <p className="border-t border-zinc-100 pt-5 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Address</p>
+              <p className="border-t border-zinc-100 pt-5 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">Address</p>
               <div>
                 <label className="block text-xs font-semibold text-zinc-500 mb-1">
                   Address Line 1
@@ -233,7 +233,7 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
-              <p className="border-t border-zinc-100 pt-5 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Contact</p>
+              <p className="border-t border-zinc-100 pt-5 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">Contact</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-500 mb-1">Phone</label>
@@ -252,7 +252,7 @@ export default function SettingsPage() {
                   />
                 </div>
               </div>
-              <p className="border-t border-zinc-100 pt-5 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Website &amp; Registration</p>
+              <p className="border-t border-zinc-100 pt-5 text-xs font-semibold uppercase tracking-[0.12em] text-zinc-400">Website &amp; Registration</p>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-500 mb-1">Website</label>
@@ -421,7 +421,7 @@ export default function SettingsPage() {
                   onChange={(e) => setLowStockThreshold(e.target.value)}
                   className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
                 />
-                <p className="mt-1 text-[10px] text-zinc-400">
+                <p className="mt-1 text-xs text-zinc-400">
                   Products with stock count below this will be flagged
                 </p>
               </div>

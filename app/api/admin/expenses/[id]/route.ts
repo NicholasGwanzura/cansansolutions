@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
+import { errorResponse } from '@/lib/api-errors';
+import { currency, dateOnly, finiteNumber } from '@/lib/api-validation';
+import { round2 } from '@/lib/money';
 import type { Expense } from '@/lib/types';
 import { getExpense, saveExpense, deleteExpense } from '@/lib/db';
 
@@ -27,6 +30,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const merged: Expense = {
       ...existing,
       ...body,
+      date: dateOnly(body.date ?? existing.date, 'Date'),
+      description: String(body.description ?? existing.description).trim().slice(0, 500),
+      amount: round2(finiteNumber(body.amount ?? existing.amount, 'Amount', { min: 0, max: 100000000 })),
+      currency: currency(body.currency ?? existing.currency),
       id,
       createdAt: existing.createdAt,
     };
@@ -34,8 +41,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const saved = await saveExpense(merged);
     return NextResponse.json(saved);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to update expense';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, 'Failed to update expense');
   }
 }
 

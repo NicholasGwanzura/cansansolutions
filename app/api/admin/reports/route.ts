@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
 import { getInvoices, getReceipts, getExpenses } from '@/lib/db';
+import { sortCurrencies } from '@/lib/currencies';
+import { round2 } from '@/lib/money';
 
 export async function GET(req: NextRequest) {
   if (!(await checkAdminAuth(req))) {
@@ -8,11 +10,47 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const [invoices, receipts, expenses] = await Promise.all([
+    const [allInvoices, allReceipts, allExpenses] = await Promise.all([
       getInvoices(),
       getReceipts(),
       getExpenses(),
     ]);
+
+    // Money is never summed across currencies. Totals are reported per
+    // currency (USD first); the charts show one selected currency at a time.
+    const currencies = sortCurrencies([
+      ...new Set([
+        ...allInvoices.map((i) => i.currency),
+        ...allReceipts.map((r) => r.currency),
+        ...allExpenses.map((e) => e.currency),
+      ]),
+    ]);
+    if (currencies.length === 0) currencies.push('USD');
+    const requested = (req.nextUrl.searchParams.get('currency') || '').toUpperCase();
+    const currency = currencies.includes(requested) ? requested : currencies[0];
+
+    const summaries = currencies.map((code) => {
+      const inv = allInvoices.filter((i) => i.currency === code);
+      const rec = allReceipts.filter((r) => r.currency === code);
+      const exp = allExpenses.filter((e) => e.currency === code);
+      const sum = (rows: { total: number }[]) => round2(rows.reduce((s, r) => s + r.total, 0));
+      const totalReceived = sum(rec);
+      const totalExpenses = round2(exp.reduce((s, e) => s + e.amount, 0));
+      return {
+        currency: code,
+        totalRevenue: sum(inv.filter((i) => i.status === 'paid')),
+        totalReceived,
+        totalExpenses,
+        netProfit: round2(totalReceived - totalExpenses),
+        // Outstanding includes overdue invoices.
+        outstanding: sum(inv.filter((i) => ['draft', 'sent', 'overdue'].includes(i.status))),
+        overdue: sum(inv.filter((i) => i.status === 'overdue')),
+      };
+    });
+
+    const invoices = allInvoices.filter((i) => i.currency === currency);
+    const receipts = allReceipts.filter((r) => r.currency === currency);
+    const expenses = allExpenses.filter((e) => e.currency === currency);
 
     // Monthly breakdown for last 6 months
     const now = new Date();
@@ -66,14 +104,6 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => b.totalInvoiced - a.totalInvoiced)
       .slice(0, 10);
 
-    // Summary totals
-    const totalRevenue = invoices.filter((i) => i.status === 'paid').reduce((s, i) => s + i.total, 0);
-    const totalReceived = receipts.reduce((s, r) => s + r.total, 0);
-    const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
-    const netProfit = totalReceived - totalExpenses;
-    const outstanding = invoices.filter((i) => ['draft', 'sent'].includes(i.status)).reduce((s, i) => s + i.total, 0);
-    const overdue = invoices.filter((i) => i.status === 'overdue').reduce((s, i) => s + i.total, 0);
-
     // Recent activity
     type ActivityItem = { type: string; description: string; amount: number; currency: string; date: string };
     const activity: ActivityItem[] = [
@@ -83,7 +113,9 @@ export async function GET(req: NextRequest) {
     ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 10);
 
     return NextResponse.json({
-      summary: { totalRevenue, totalReceived, totalExpenses, netProfit, outstanding, overdue },
+      currencies,
+      currency,
+      summaries,
       months,
       statusSummary,
       categoryTotals,
@@ -91,7 +123,7 @@ export async function GET(req: NextRequest) {
       activity,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to generate report';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('[Reports] Failed:', error);
+    return NextResponse.json({ error: 'Failed to generate report' }, { status: 500 });
   }
 }

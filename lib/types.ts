@@ -159,6 +159,8 @@ export type CompanyProfile = {
   email: string;
   website: string;
   vatNumber: string;
+  /** Default VAT rate (%) for new documents; falls back to 15 when unset. */
+  vatRate?: number;
   tinNumber: string;
   vendorNumber: string;
   logoUrl: string;

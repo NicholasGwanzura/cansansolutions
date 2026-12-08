@@ -1,11 +1,8 @@
+import { isCurrencyCode } from './currencies';
+import { round2 } from './money';
 import type { BankAccount, CustomerInfo, LineItem } from './types';
 
 export class ValidationError extends Error {}
-
-// Keep the storefront/admin currency vocabulary aligned. ZWL is retained for
-// Zimbabwe dollar listings; ZWG is accepted for legacy records during the
-// currency transition.
-const CURRENCIES = new Set(['USD', 'ZWL', 'ZWG', 'ZAR', 'GBP', 'EUR']);
 
 export function finiteNumber(
   value: unknown,
@@ -27,7 +24,7 @@ export function currency(value: unknown): string {
   const result = String(value || 'USD')
     .trim()
     .toUpperCase();
-  if (!CURRENCIES.has(result)) throw new ValidationError('Unsupported currency');
+  if (!isCurrencyCode(result)) throw new ValidationError('Unsupported currency');
   return result;
 }
 
@@ -85,7 +82,7 @@ export function lineItems(value: unknown): LineItem[] {
       description,
       quantity,
       unitPrice,
-      total: quantity * unitPrice,
+      total: round2(quantity * unitPrice),
     };
   });
 }
@@ -115,4 +112,20 @@ export function bankAccounts(value: unknown): BankAccount[] | null {
       };
     })
     .filter((account) => account.bankName || account.accountNumber);
+}
+
+/** Validate tax/discount and compute rounded totals from validated line items. */
+export function documentTotals(
+  items: LineItem[],
+  rawTaxRate: unknown,
+  rawDiscount: unknown,
+): { subtotal: number; taxRate: number; taxAmount: number; discount: number; total: number } {
+  const subtotal = round2(items.reduce((sum, item) => sum + round2(item.total), 0));
+  const taxRate = finiteNumber(rawTaxRate ?? 0, 'Tax rate', { min: 0, max: 100 });
+  const discount = round2(
+    finiteNumber(rawDiscount ?? 0, 'Discount', { min: 0, max: subtotal }),
+  );
+  const taxAmount = round2((subtotal * taxRate) / 100);
+  const total = round2(subtotal + taxAmount - discount);
+  return { subtotal, taxRate, taxAmount, discount, total };
 }

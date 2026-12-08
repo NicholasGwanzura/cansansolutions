@@ -131,6 +131,10 @@ export async function downloadElementAsPdf(
  */
 export async function downloadServerPdf(url: string, filename: string): Promise<void> {
   const res = await fetch(url, { credentials: 'same-origin' });
+  if (res.status === 401) {
+    window.dispatchEvent(new Event('admin-session-expired'));
+    throw new Error('Session expired, sign in again');
+  }
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(data?.error || `Failed to generate PDF (${res.status})`);
