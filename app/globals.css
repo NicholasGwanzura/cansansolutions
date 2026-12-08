@@ -160,6 +160,22 @@ h6 {
   }
 }
 
+/* Hero category tab: fills over the slide duration, then advances the slide. */
+@keyframes hero-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.hero-progress {
+  animation-name: hero-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
 /* ── Scroll reveal ─────────────────────────────────────────────────────────
    <ScrollReveal> adds .reveal-ready to <html> once JS runs (and only when the
    visitor hasn't asked for reduced motion), so content is never hidden if
