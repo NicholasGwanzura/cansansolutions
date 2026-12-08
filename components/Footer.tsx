@@ -75,44 +75,59 @@ export function Footer() {
 
           {/* Mobile: collapsible groups */}
           <div className="space-y-3 lg:hidden">
-            <details className="rounded-card border border-zinc-200 bg-white px-4 py-3">
-              <summary className="cursor-pointer list-none text-sm font-semibold text-zinc-900">
-                Top Categories
+            <details className="group/acc overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition-colors open:border-zinc-300">
+              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100">
+                  <Icon name="squares" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-zinc-900">Top Categories</span>
+                  <span className="block text-xs text-zinc-500">{categoryLinks.length} departments</span>
+                </span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition-transform duration-200 group-open/acc:rotate-90 group-open/acc:bg-zinc-900 group-open/acc:text-white">
+                  <Icon name="chevronRight" className="h-4 w-4" />
+                </span>
               </summary>
-              <ul className="mt-3 grid grid-cols-2 gap-3">
+              <ul className="grid grid-cols-2 gap-2 border-t border-zinc-100 p-3">
                 {categoryLinks.map(({ href, label, icon }) => (
                   <li key={href}>
                     <Link
                       href={href}
-                      className="group flex items-center justify-between gap-2 text-sm text-zinc-600 transition hover:text-red-700"
+                      className="group flex h-full min-h-12 items-center gap-2.5 rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2.5 text-sm font-medium text-zinc-700 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 active:scale-[0.98]"
                     >
-                      <span className="flex items-center gap-2">
-                        <span className="text-zinc-400 transition group-hover:text-red-600"><CategoryGlyph icon={icon} /></span>
-                        {label}
-                      </span>
-                      <Icon name="chevronRight" className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                      <span className="text-zinc-400 transition group-hover:text-red-600"><CategoryGlyph icon={icon} /></span>
+                      <span className="leading-tight">{label}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
             </details>
 
-            <details className="rounded-card border border-zinc-200 bg-white px-4 py-3">
-              <summary className="cursor-pointer list-none text-sm font-semibold text-zinc-900">
-                Help &amp; Support
+            <details className="group/acc overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition-colors open:border-zinc-300">
+              <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100">
+                  <Icon name="info" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-zinc-900">Help &amp; Support</span>
+                  <span className="block text-xs text-zinc-500">Delivery, payments &amp; warranty</span>
+                </span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition-transform duration-200 group-open/acc:rotate-90 group-open/acc:bg-zinc-900 group-open/acc:text-white">
+                  <Icon name="chevronRight" className="h-4 w-4" />
+                </span>
               </summary>
-              <ul className="mt-3 space-y-3">
+              <ul className="divide-y divide-zinc-100 border-t border-zinc-100">
                 {supportLinks.map(({ href, label, icon }) => (
                   <li key={href}>
                     <Link
                       href={href}
-                      className="group flex items-center justify-between gap-2 text-sm text-zinc-600 transition hover:text-red-700"
+                      className="group flex min-h-12 items-center gap-3 px-4 py-3 text-sm font-medium text-zinc-700 transition hover:bg-red-50 hover:text-red-700"
                     >
-                      <span className="flex items-center gap-2">
-                        <Icon name={icon} className="h-4 w-4 shrink-0 text-zinc-400 transition group-hover:text-red-600" />
-                        {label}
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500 transition group-hover:bg-red-600 group-hover:text-white">
+                        <Icon name={icon} className="h-4 w-4" />
                       </span>
-                      <Icon name="chevronRight" className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                      <span className="flex-1">{label}</span>
+                      <Icon name="chevronRight" className="h-4 w-4 shrink-0 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-red-500" />
                     </Link>
                   </li>
                 ))}
@@ -125,14 +140,16 @@ export function Footer() {
             <h3 className="mb-4 text-xs font-bold uppercase tracking-widest text-zinc-900">
               Top Categories
             </h3>
-            <ul className="space-y-2.5">
+            <ul className="space-y-1">
               {categoryLinks.map(({ href, label, icon }) => (
                 <li key={href}>
                   <Link
                     href={href}
-                    className="group inline-flex items-center gap-2.5 text-sm text-zinc-600 transition hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                    className="group -mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-zinc-600 transition hover:bg-white hover:text-red-700 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                   >
-                    <span className="text-zinc-400 transition group-hover:text-red-600"><CategoryGlyph icon={icon} /></span>
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-zinc-400 ring-1 ring-zinc-200 transition group-hover:bg-red-600 group-hover:text-white group-hover:ring-red-600">
+                      <CategoryGlyph icon={icon} />
+                    </span>
                     {label}
                   </Link>
                 </li>
@@ -145,14 +162,16 @@ export function Footer() {
             <h3 className="mb-4 text-xs font-bold uppercase tracking-widest text-zinc-900">
               Help &amp; Support
             </h3>
-            <ul className="space-y-2.5">
+            <ul className="space-y-1">
               {supportLinks.map(({ href, label, icon }) => (
                 <li key={href}>
                   <Link
                     href={href}
-                    className="group inline-flex items-center gap-2.5 text-sm text-zinc-600 transition hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                    className="group -mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm text-zinc-600 transition hover:bg-white hover:text-red-700 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
                   >
-                    <Icon name={icon} className="h-4 w-4 shrink-0 text-zinc-400 transition group-hover:text-red-600" />
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white text-zinc-400 ring-1 ring-zinc-200 transition group-hover:bg-red-600 group-hover:text-white group-hover:ring-red-600">
+                      <Icon name={icon} className="h-4 w-4" />
+                    </span>
                     {label}
                   </Link>
                 </li>
@@ -162,57 +181,84 @@ export function Footer() {
 
           {/* We're here to help */}
           <div>
-            <h3 className="mb-4 text-xs font-bold uppercase tracking-widest text-zinc-900">
+            <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-zinc-900">
               We&apos;re Here to Help
             </h3>
-            <p className="text-sm text-zinc-600">
-              We&apos;re available by WhatsApp, phone, and email.
+            <p className="mb-4 text-sm text-zinc-500">
+              Reach us on WhatsApp, phone or email.
             </p>
 
-            <div className="mt-4">
-              <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Icon name="phone" className="h-4 w-4 text-red-600" />
-                WhatsApp &amp; Calls
-              </p>
-              <p className="mt-1 flex items-center gap-1.5 pl-6 text-sm text-zinc-600">
-                <Icon name="clock" className="h-3.5 w-3.5 text-zinc-400" />
-                Mon&ndash;Fri 8am&ndash;6pm &middot; Sat 9am&ndash;4pm
-              </p>
-              <a
-                href={`https://wa.me/${WA_NUMBER}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-block pl-6 text-sm font-medium text-red-700 hover:text-red-800"
-              >
-                {SITE_PHONE}
-              </a>
-            </div>
+            <div className="space-y-3">
+              {/* WhatsApp & calls */}
+              <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100">
+                    <Icon name="phone" className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-zinc-900">WhatsApp &amp; Calls</p>
+                    <p className="mt-0.5 text-base font-semibold tracking-tight text-zinc-950 tabular-nums">
+                      {SITE_PHONE}
+                    </p>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-zinc-500">
+                      <Icon name="clock" className="h-3.5 w-3.5 text-zinc-400" />
+                      Mon&ndash;Fri 8am&ndash;6pm &middot; Sat 9am&ndash;4pm
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <a
+                    href={`https://wa.me/${WA_NUMBER}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <Icon name="chat" className="h-4 w-4" />
+                    WhatsApp
+                  </a>
+                  <a
+                    href={`tel:+${WA_NUMBER}`}
+                    className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-semibold text-zinc-800 transition hover:border-zinc-300 hover:bg-zinc-50"
+                  >
+                    <Icon name="phone" className="h-4 w-4" />
+                    Call
+                  </a>
+                </div>
+              </div>
 
-            <div className="mt-4">
-              <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Icon name="envelope" className="h-4 w-4 text-red-600" />
-                Email
-              </p>
+              {/* Email */}
               <a
                 href={`mailto:${SITE_EMAIL}`}
-                className="mt-1 inline-block pl-6 text-sm text-zinc-600 hover:text-red-700"
+                className="group flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-red-200 hover:bg-red-50/40"
               >
-                {SITE_EMAIL}
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100 transition group-hover:bg-red-600 group-hover:text-white group-hover:ring-red-600">
+                  <Icon name="envelope" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-zinc-900">Email</span>
+                  <span className="block text-sm break-all text-zinc-600">{SITE_EMAIL}</span>
+                </span>
+                <Icon name="chevronRight" className="h-4 w-4 shrink-0 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-red-500" />
               </a>
-            </div>
 
-            <div className="mt-4">
-              <p className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-                <Icon name="mapPin" className="h-4 w-4 text-red-600" />
-                Visit Us
-              </p>
+              {/* Visit */}
               <a
                 href="https://maps.google.com/?q=Shop+7+ZB+House+Corner+Speke+and+1st+Street+Harare+Zimbabwe"
                 target="_blank"
                 rel="noreferrer"
-                className="mt-1 inline-block pl-6 text-sm text-zinc-600 hover:text-red-700"
+                className="group flex items-center gap-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:border-red-200 hover:bg-red-50/40"
               >
-                Shop 7, ZB House, Corner Speke & 1st Street, Harare
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600 ring-1 ring-red-100 transition group-hover:bg-red-600 group-hover:text-white group-hover:ring-red-600">
+                  <Icon name="mapPin" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-zinc-900">Visit us</span>
+                  <span className="block text-sm leading-snug text-zinc-600">
+                    Shop 7, ZB House, Cnr Speke &amp; 1st St, Harare
+                  </span>
+                  <span className="mt-1 block text-xs font-semibold text-red-600">Get directions</span>
+                </span>
+                <Icon name="chevronRight" className="h-4 w-4 shrink-0 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-red-500" />
               </a>
             </div>
           </div>
