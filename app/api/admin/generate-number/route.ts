@@ -10,10 +10,15 @@ export async function GET(req: NextRequest) {
   }
 
   const prefix = req.nextUrl.searchParams.get('prefix');
-  if (prefix !== 'INV' && prefix !== 'QTE') {
+  if (prefix !== 'INV' && prefix !== 'QTE' && prefix !== 'QUO' && prefix !== 'REC' && prefix !== 'DN') {
     return NextResponse.json({ error: 'Invalid prefix' }, { status: 400 });
   }
 
-  const number = await generateNextNumber(prefix);
-  return NextResponse.json({ number });
+  try {
+    const number = await generateNextNumber(prefix);
+    return NextResponse.json({ number });
+  } catch (error) {
+    console.error('[Generate number] Failed:', error);
+    return NextResponse.json({ error: 'Could not generate a document number' }, { status: 500 });
+  }
 }

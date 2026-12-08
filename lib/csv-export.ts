@@ -4,7 +4,12 @@
 // containing commas/quotes/newlines, and doubles embedded quotes.
 function escapeCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  const s = typeof value === 'string' ? value : String(value);
+  let s = typeof value === 'string' ? value : String(value);
+  // Neutralise spreadsheet formula injection: cells that start with = + - @
+  // (or a tab/CR) get a leading apostrophe. Plain numbers such as -5.00 are left alone.
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s) && !/^[-+]?\d+(\.\d+)?$/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }

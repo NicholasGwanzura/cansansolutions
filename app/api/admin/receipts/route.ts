@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
 import type { Receipt } from '@/lib/types';
-import { getReceipts, saveReceipt, getNextReceiptNumber } from '@/lib/db';
+import { createReceipt, getReceipts } from '@/lib/db';
+import { errorResponse } from '@/lib/api-errors';
 import {
   currency,
   customer,
   dateOnly,
-  finiteNumber,
+  documentTotals,
   lineItems,
   note,
-  ValidationError,
 } from '@/lib/api-validation';
 
 export async function GET(req: NextRequest) {
@@ -26,38 +26,25 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = (await req.json()) as Partial<Receipt>;
-    const number = body.number || (await getNextReceiptNumber());
     const items = lineItems(body.lineItems);
-    const subtotal = items.reduce((sum, item) => sum + item.total, 0);
-    const taxRate = finiteNumber(body.taxRate ?? 0, 'Tax rate', { min: 0, max: 100 });
-    const discount = finiteNumber(body.discount ?? 0, 'Discount', { min: 0, max: subtotal });
-    const taxAmount = (subtotal * taxRate) / 100;
-    const total = subtotal + taxAmount - discount;
+    const totals = documentTotals(items, body.taxRate, body.discount);
 
     const receipt: Receipt = {
       id: body.id || `rec-${Date.now()}`,
-      number,
+      number: typeof body.number === 'string' ? body.number.trim().slice(0, 40) : '',
       invoiceId: body.invoiceId,
       customer: customer(body.customer),
       lineItems: items,
-      subtotal,
-      taxRate,
-      taxAmount,
-      discount,
-      total,
+      ...totals,
       currency: currency(body.currency),
       paymentMethod: body.paymentMethod || 'cash',
       notes: note(body.notes),
       paidAt: dateOnly(body.paidAt || new Date().toISOString().split('T')[0], 'Paid date'),
     };
 
-    const saved = await saveReceipt(receipt);
+    const saved = await createReceipt(receipt);
     return NextResponse.json(saved);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to create receipt';
-    return NextResponse.json(
-      { error: message },
-      { status: error instanceof ValidationError ? 400 : 500 },
-    );
+    return errorResponse(error, 'Failed to create receipt');
   }
 }

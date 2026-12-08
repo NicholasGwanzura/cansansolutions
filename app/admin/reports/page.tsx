@@ -1,17 +1,23 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { adminFetch, errorMessage, responseError } from '@/lib/admin-api';
+import { formatCurrency } from '@/lib/money';
 import AdminLayout from '../components/AdminLayout';
+import { FilterChips, MoneyLines, Notice } from '../components/ui';
 
 type ReportData = {
-  summary: {
+  currencies: string[];
+  currency: string;
+  summaries: {
+    currency: string;
     totalRevenue: number;
     totalReceived: number;
     totalExpenses: number;
     netProfit: number;
     outstanding: number;
     overdue: number;
-  };
+  }[];
   months: { key: string; label: string; revenue: number; expenses: number }[];
   statusSummary: { status: string; count: number; amount: number }[];
   categoryTotals: Record<string, number>;
@@ -46,9 +52,8 @@ const TYPE_BADGE: Record<string, string> = {
   expense: 'bg-red-100 text-red-700',
 };
 
-function fmtCurrency(amount: number, currency = 'USD') {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
-}
+const fmtCurrency = formatCurrency;
+
 
 function fmtDate(dateStr: string) {
   if (!dateStr) return '';
@@ -61,20 +66,25 @@ export default function ReportsAdmin() {
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
 
-  useEffect(() => {
-    fetchReport();
-  }, []);
+  const [message, setMessage] = useState('');
+  const dismissMessage = useCallback(() => setMessage(''), []);
+  const [currency, setCurrency] = useState('');
 
-  const fetchReport = async () => {
+  const fetchReport = useCallback(async (code: string) => {
     try {
-      const res = await fetch('/api/admin/reports');
-      if (res.ok) setData(await res.json());
-    } catch {
-      // silently fail
+      const res = await adminFetch(`/api/admin/reports${code ? `?currency=${encodeURIComponent(code)}` : ''}`);
+      if (res.ok) setData((await res.json()) as ReportData);
+      else setMessage(await responseError(res, "Couldn't load the report."));
+    } catch (error) {
+      setMessage(errorMessage(error, "Couldn't load the report. Check your connection."));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchReport(currency);
+  }, [fetchReport, currency]);
 
   const handleLogout = async () => {
     await fetch('/api/admin/auth', { method: 'DELETE' });
@@ -106,13 +116,14 @@ export default function ReportsAdmin() {
     return (
       <AdminLayout onLogout={handleLogout}>
         <main className="px-4 py-6 sm:px-6 lg:px-8">
+          <Notice message={message} onDismiss={dismissMessage} />
           <p className="text-zinc-500">Failed to load report data.</p>
         </main>
       </AdminLayout>
     );
   }
 
-  const { summary, months, statusSummary, categoryTotals, topCustomers, activity } = data;
+  const { summaries, currencies, currency: chartCurrency, months, statusSummary, categoryTotals, topCustomers, activity } = data;
 
   // Compute max for bar charts
   const maxMonthly = Math.max(...months.map((m) => Math.max(m.revenue, m.expenses)), 1);
@@ -123,6 +134,7 @@ export default function ReportsAdmin() {
   return (
     <AdminLayout onLogout={handleLogout}>
       <main className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <Notice message={message} onDismiss={dismissMessage} />
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Financial Reports</h1>
           <button
@@ -137,37 +149,41 @@ export default function ReportsAdmin() {
 
         <div id="report-print" className="space-y-6 bg-white">
 
-        {/* 1. Summary Cards */}
+        {/* 1. Summary Cards: one line per currency, USD first */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Total Revenue</p>
-            <p className="text-xl font-bold text-green-600">{fmtCurrency(summary.totalRevenue)}</p>
-            <p className="text-[10px] text-zinc-400">Paid Invoices</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Total Received</p>
-            <p className="text-xl font-bold text-green-600">{fmtCurrency(summary.totalReceived)}</p>
-            <p className="text-[10px] text-zinc-400">All Receipts</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Total Expenses</p>
-            <p className="text-xl font-bold text-red-600">{fmtCurrency(summary.totalExpenses)}</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Net Profit</p>
-            <p className={`text-xl font-bold ${summary.netProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>{fmtCurrency(summary.netProfit)}</p>
-            <p className="text-[10px] text-zinc-400">Receipts - Expenses</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Outstanding</p>
-            <p className="text-xl font-bold text-blue-600">{fmtCurrency(summary.outstanding)}</p>
-            <p className="text-[10px] text-zinc-400">Draft + Sent</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white p-4">
-            <p className="text-xs font-medium text-zinc-500">Overdue</p>
-            <p className="text-xl font-bold text-red-600">{fmtCurrency(summary.overdue)}</p>
-          </div>
+          {(
+            [
+              ['Total Revenue', 'Paid invoices', 'text-green-600', (x) => x.totalRevenue],
+              ['Total Received', 'All receipts', 'text-green-600', (x) => x.totalReceived],
+              ['Total Expenses', '', 'text-red-600', (x) => x.totalExpenses],
+              ['Net Profit', 'Receipts - expenses', 'text-zinc-900', (x) => x.netProfit],
+              ['Outstanding', 'Draft, sent and overdue', 'text-blue-600', (x) => x.outstanding],
+              ['Overdue', '', 'text-red-600', (x) => x.overdue],
+            ] as Array<[string, string, string, (x: ReportData['summaries'][number]) => number]>
+          ).map(([label, hint, tone, pick]) => (
+            <div key={label} className="rounded-2xl border border-zinc-200/70 bg-white p-4 shadow-sm">
+              <p className="text-xs font-medium text-zinc-500">{label}</p>
+              <div className={`mt-1 text-lg font-semibold tabular-nums ${tone}`}>
+                <MoneyLines
+                  entries={summaries.map((x) => ({ currency: x.currency, amount: pick(x) }))}
+                  format={fmtCurrency}
+                />
+              </div>
+              {hint ? <p className="text-xs text-zinc-500">{hint}</p> : null}
+            </div>
+          ))}
         </div>
+
+        {currencies.length > 1 ? (
+          <div>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Charts for currency</p>
+            <FilterChips
+              options={currencies.map((c) => ({ value: c, label: c }))}
+              value={data.currency}
+              onChange={(c) => setCurrency(c)}
+            />
+          </div>
+        ) : null}
 
         {/* 2. Monthly Revenue vs Expenses */}
         <div className="rounded-xl border border-zinc-200 bg-white p-5">
@@ -180,18 +196,18 @@ export default function ReportsAdmin() {
                     <div
                       className="bg-green-500 rounded-t-sm w-full min-h-[2px]"
                       style={{ height: `${(m.revenue / maxMonthly) * 100}%` }}
-                      title={`Revenue: ${fmtCurrency(m.revenue)}`}
+                      title={`Revenue: ${fmtCurrency(m.revenue, chartCurrency)}`}
                     />
                   </div>
                   <div className="flex-1 flex flex-col justify-end h-full">
                     <div
                       className="bg-red-500 rounded-t-sm w-full min-h-[2px]"
                       style={{ height: `${(m.expenses / maxMonthly) * 100}%` }}
-                      title={`Expenses: ${fmtCurrency(m.expenses)}`}
+                      title={`Expenses: ${fmtCurrency(m.expenses, chartCurrency)}`}
                     />
                   </div>
                 </div>
-                <span className="text-[10px] text-zinc-500 mt-1">{m.label}</span>
+                <span className="text-xs text-zinc-500 mt-1">{m.label}</span>
               </div>
             ))}
           </div>
@@ -210,7 +226,7 @@ export default function ReportsAdmin() {
                 <div key={s.status}>
                   <div className="flex items-center justify-between text-sm mb-1">
                     <span className="capitalize text-zinc-700">{s.status}</span>
-                    <span className="text-zinc-500">{s.count} invoices · {fmtCurrency(s.amount)}</span>
+                    <span className="text-zinc-500">{s.count} invoices · {fmtCurrency(s.amount, chartCurrency)}</span>
                   </div>
                   <div className="h-3 rounded-full bg-zinc-100 overflow-hidden">
                     <div
@@ -233,7 +249,7 @@ export default function ReportsAdmin() {
                   <div key={cat}>
                     <div className="flex items-center justify-between text-sm mb-1">
                       <span className="capitalize text-zinc-700">{cat}</span>
-                      <span className="text-zinc-500">{fmtCurrency(amount)} · {((amount / totalExpenseAmount) * 100).toFixed(1)}%</span>
+                      <span className="text-zinc-500">{fmtCurrency(amount, chartCurrency)} · {((amount / totalExpenseAmount) * 100).toFixed(1)}%</span>
                     </div>
                     <div className="h-3 rounded-full bg-zinc-100 overflow-hidden">
                       <div
@@ -272,9 +288,9 @@ export default function ReportsAdmin() {
                     <tr key={c.name} className="border-b border-zinc-50 hover:bg-zinc-50">
                       <td className="px-4 py-2 font-medium text-zinc-900">{c.name}</td>
                       <td className="px-4 py-2 text-right text-zinc-600">{c.invoiceCount}</td>
-                      <td className="px-4 py-2 text-right text-zinc-600">{fmtCurrency(c.totalInvoiced)}</td>
-                      <td className="px-4 py-2 text-right text-green-600">{fmtCurrency(c.totalPaid)}</td>
-                      <td className="px-4 py-2 text-right text-red-600">{fmtCurrency(c.totalInvoiced - c.totalPaid)}</td>
+                      <td className="px-4 py-2 text-right text-zinc-600">{fmtCurrency(c.totalInvoiced, chartCurrency)}</td>
+                      <td className="px-4 py-2 text-right text-green-600">{fmtCurrency(c.totalPaid, chartCurrency)}</td>
+                      <td className="px-4 py-2 text-right text-red-600">{fmtCurrency(c.totalInvoiced - c.totalPaid, chartCurrency)}</td>
                     </tr>
                   ))}
                 </tbody>

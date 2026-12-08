@@ -231,7 +231,7 @@ function ImageGalleryUpload({
                 className="h-28 w-full object-contain p-2"
               />
               {idx === 0 && (
-                <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2 py-1 text-[10px] font-semibold text-white shadow-sm">
+                <span className="absolute left-2 top-2 rounded-full bg-red-600 px-2 py-1 text-xs font-semibold text-white shadow-sm">
                   Main
                 </span>
               )}
@@ -471,6 +471,14 @@ function ProductForm({
     if (addAnother && onSaveAndAdd) onSaveAndAdd(form);
     else onSave(form);
   };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !confirmDiscard) requestClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const requestClose = () => {
     if (saving) return;
@@ -754,7 +762,7 @@ function ProductForm({
                       className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-red-300 focus:ring-2 focus:ring-red-100"
                       placeholder="1299.00"
                     />
-                    <p className="mt-0.5 text-[10px] text-zinc-400">
+                    <p className="mt-0.5 text-xs text-zinc-400">
                       Set higher than price to show discount badge
                     </p>
                   </div>
@@ -768,7 +776,7 @@ function ProductForm({
                       className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-red-300 focus:ring-2 focus:ring-red-100"
                       placeholder="Top Laptop Deals"
                     />
-                    <p className="mt-0.5 text-[10px] text-zinc-400">
+                    <p className="mt-0.5 text-xs text-zinc-400">
                       Products with same label appear in a deal section
                     </p>
                   </div>
@@ -1448,6 +1456,25 @@ function Dashboard() {
 
   const [toast, setToast] = useState('');
 
+  const confirmResolver = useRef<((value: boolean) => void) | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+  } | null>(null);
+
+  const askConfirm = (title: string, message: string, confirmLabel: string) =>
+    new Promise<boolean>((resolve) => {
+      confirmResolver.current = resolve;
+      setConfirmState({ title, message, confirmLabel });
+    });
+
+  const answerConfirm = (value: boolean) => {
+    confirmResolver.current?.(value);
+    confirmResolver.current = null;
+    setConfirmState(null);
+  };
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3000);
@@ -1750,10 +1777,12 @@ function Dashboard() {
       return;
     }
 
-    const confirmed = window.confirm(
+    const confirmed = await askConfirm(
+      'Generate AI specs?',
       ids && ids.length > 0
         ? `Generate AI specs for ${ids.length} selected products? Existing specs will be preserved.`
         : `Generate AI specs across all ${products.length} products? Existing specs will be preserved.`,
+      'Generate',
     );
 
     if (!confirmed) {
@@ -1841,7 +1870,7 @@ function Dashboard() {
       links.length > 0
         ? `Import ${links.length} specific FirstShop products into SA Imports with 5-day delivery labeling?`
         : 'Import FirstShop SA products from collection into SA Imports with 5-day delivery labeling?';
-    const confirmed = window.confirm(importMessage);
+    const confirmed = await askConfirm('Import products?', importMessage, 'Import');
     if (!confirmed) return;
 
     setImportingFirstshop(true);
@@ -2271,7 +2300,7 @@ function Dashboard() {
                             className="inline-flex items-center gap-1 transition hover:text-zinc-700"
                           >
                             Product
-                            <span className="text-[10px]">{sortGlyph('name')}</span>
+                            <span className="text-xs">{sortGlyph('name')}</span>
                           </button>
                         </th>
                         <th className="px-4 py-3 hidden sm:table-cell">
@@ -2281,7 +2310,7 @@ function Dashboard() {
                             className="inline-flex items-center gap-1 transition hover:text-zinc-700"
                           >
                             Category
-                            <span className="text-[10px]">{sortGlyph('category')}</span>
+                            <span className="text-xs">{sortGlyph('category')}</span>
                           </button>
                         </th>
                         <th className="px-4 py-3 hidden lg:table-cell">Type</th>
@@ -2292,7 +2321,7 @@ function Dashboard() {
                             className="inline-flex items-center gap-1 transition hover:text-zinc-700"
                           >
                             Price
-                            <span className="text-[10px]">{sortGlyph('price')}</span>
+                            <span className="text-xs">{sortGlyph('price')}</span>
                           </button>
                         </th>
                         <th className="px-4 py-3 hidden md:table-cell">
@@ -2302,7 +2331,7 @@ function Dashboard() {
                             className="inline-flex items-center gap-1 transition hover:text-zinc-700"
                           >
                             Status
-                            <span className="text-[10px]">{sortGlyph('stock')}</span>
+                            <span className="text-xs">{sortGlyph('stock')}</span>
                           </button>
                         </th>
                         <th className="px-4 py-3 text-right">Actions</th>
@@ -2337,9 +2366,9 @@ function Dashboard() {
                               </div>
                               <div>
                                 <p className="font-semibold text-zinc-900 line-clamp-1">{p.name}</p>
-                                <p className="text-[11px] text-zinc-400 font-mono">{p.slug}</p>
+                                <p className="text-xs text-zinc-400 font-mono">{p.slug}</p>
                                 {isBundleProduct(p) && p.bundleItems.length > 0 && (
-                                  <p className="text-[11px] text-zinc-500 line-clamp-1">
+                                  <p className="text-xs text-zinc-500 line-clamp-1">
                                     {p.bundleItems.length} bundled item
                                     {p.bundleItems.length === 1 ? '' : 's'}
                                   </p>
@@ -2348,13 +2377,13 @@ function Dashboard() {
                             </div>
                           </td>
                           <td className="px-4 py-3 hidden sm:table-cell">
-                            <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 capitalize">
+                            <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-600 capitalize">
                               {getCategoryLabel(p.category)}
                             </span>
                           </td>
                           <td className="px-4 py-3 hidden lg:table-cell">
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${isBundleProduct(p) ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'}`}
+                              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${isBundleProduct(p) ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'}`}
                             >
                               {isBundleProduct(p) ? 'Bundle' : 'Single'}
                             </span>
@@ -2363,7 +2392,7 @@ function Dashboard() {
                             <p className="font-semibold text-zinc-900">
                               {formatAdminCurrency(p.price, p.currency)}
                             </p>
-                            <p className="text-[10px] font-medium uppercase text-zinc-400">
+                            <p className="text-xs font-medium uppercase text-zinc-400">
                               {p.currency}
                             </p>
                           </td>
@@ -2378,7 +2407,7 @@ function Dashboard() {
                                 {p.inStock ? 'In Stock' : 'Out of Stock'}
                               </span>
                               {p.featured && (
-                                <span className="ml-1 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">
+                                <span className="ml-1 rounded-full bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-600">
                                   Hot
                                 </span>
                               )}
@@ -2642,6 +2671,16 @@ function Dashboard() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmState !== null}
+        title={confirmState?.title ?? ''}
+        message={confirmState?.message ?? ''}
+        confirmLabel={confirmState?.confirmLabel}
+        variant="default"
+        onConfirm={() => answerConfirm(true)}
+        onCancel={() => answerConfirm(false)}
+      />
 
       {/* Toast */}
       {toast && (

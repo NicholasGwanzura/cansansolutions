@@ -1,7 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
+import { errorResponse } from '@/lib/api-errors';
+import {
+  currency,
+  customer,
+  dateOnly,
+  documentTotals,
+  lineItems,
+  note,
+  ValidationError,
+} from '@/lib/api-validation';
 import type { DeliveryNote } from '@/lib/types';
 import { getDeliveryNote, saveDeliveryNote, deleteDeliveryNote } from '@/lib/db';
+
+const DN_STATUSES: DeliveryNote['status'][] = ['draft', 'dispatched', 'delivered', 'cancelled'];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!(await checkAdminAuth(req))) {
@@ -23,35 +35,39 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const existing = await getDeliveryNote(id);
     if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const body = await req.json() as Partial<DeliveryNote>;
-    const lineItems = (body.lineItems || existing.lineItems).map((item) => ({
-      ...item,
-      total: item.quantity * item.unitPrice,
-    }));
-    const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
-    const taxRate = body.taxRate ?? existing.taxRate;
-    const discount = body.discount ?? existing.discount;
-    const taxAmount = subtotal * taxRate / 100;
-    const total = subtotal + taxAmount - discount;
+    const body = (await req.json()) as Partial<DeliveryNote>;
+    const items = lineItems(body.lineItems ?? existing.lineItems);
+    const totals = documentTotals(
+      items,
+      body.taxRate ?? existing.taxRate,
+      body.discount ?? existing.discount,
+    );
+    const status = body.status ?? existing.status;
+    if (!DN_STATUSES.includes(status)) throw new ValidationError('Invalid delivery note status');
+    const number = typeof body.number === 'string' && body.number.trim() ? body.number.trim().slice(0, 40) : existing.number;
+    const deliveryDate = 'deliveryDate' in body ? body.deliveryDate : existing.deliveryDate;
 
     const merged: DeliveryNote = {
       ...existing,
-      ...body,
       id,
-      lineItems,
-      subtotal,
-      taxRate,
-      taxAmount,
-      discount,
-      total,
+      number,
+      status,
+      customer: customer(body.customer ?? existing.customer),
+      deliveryAddress: String(body.deliveryAddress ?? existing.deliveryAddress ?? '').slice(0, 500),
+      lineItems: items,
+      ...totals,
+      currency: currency(body.currency ?? existing.currency),
+      notes: note(body.notes ?? existing.notes),
+      invoiceRef: body.invoiceRef ? String(body.invoiceRef).slice(0, 100) : undefined,
+      issueDate: dateOnly(body.issueDate ?? existing.issueDate, 'Issue date'),
+      deliveryDate: deliveryDate ? dateOnly(deliveryDate, 'Delivery date') : undefined,
       createdAt: existing.createdAt,
     };
 
     const saved = await saveDeliveryNote(merged);
     return NextResponse.json(saved);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to update delivery note';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, 'Failed to update delivery note');
   }
 }
 

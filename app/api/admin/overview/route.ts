@@ -9,6 +9,7 @@ import {
   getClients,
   getDeliveryNotes,
 } from '@/lib/db';
+import { sumByCurrency } from '@/lib/money';
 
 const LOW_STOCK_THRESHOLD = 5;
 
@@ -16,10 +17,26 @@ function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** 'YYYY-MM-DD' (or ISO / Date) -> 'YYYY-MM-DD' without any timezone shift. */
+function dayKey(value: unknown): string {
+  if (!value) return '';
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? '' : monthKey(value) + `-${String(value.getDate()).padStart(2, '0')}`;
+  const str = String(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(str) ? str.slice(0, 10) : '';
+}
+
+/** Local calendar date for a document date string; NaN-safe. */
+function localDate(value: unknown): Date | null {
+  const key = dayKey(value);
+  if (!key) return null;
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
 function daysBetween(a: string, b: Date) {
-  const d = new Date(a);
-  if (Number.isNaN(d.getTime())) return Number.NaN;
-  return Math.floor((d.getTime() - b.getTime()) / 86_400_000);
+  const d = localDate(a);
+  if (!d) return Number.NaN;
+  return Math.round((d.getTime() - b.getTime()) / 86_400_000);
 }
 
 export async function GET(req: NextRequest) {
@@ -41,17 +58,26 @@ export async function GET(req: NextRequest) {
 
     const now = new Date();
     const mtdKey = monthKey(now);
-    const inMonth = (date: string) => (date ?? '').startsWith(mtdKey);
+    const inMonth = (date: unknown) => dayKey(date).startsWith(mtdKey);
 
-    const mtdReceived = receipts.filter((r) => inMonth(r.paidAt)).reduce((s, r) => s + r.total, 0);
-    const mtdInvoiced = invoices
-      .filter((i) => inMonth(i.issueDate))
-      .reduce((s, i) => s + i.total, 0);
-    const mtdExpenses = expenses.filter((e) => inMonth(e.date)).reduce((s, e) => s + e.amount, 0);
-    const netCashMtd = mtdReceived - mtdExpenses;
+    const sumOf = <T extends { currency: string }>(rows: T[], get: (row: T) => number) =>
+      sumByCurrency(rows, (r) => r.currency, get);
 
-    const outstandingInvoices = invoices.filter((i) => ['draft', 'sent'].includes(i.status));
-    const outstanding = outstandingInvoices.reduce((s, i) => s + i.total, 0);
+    const mtdReceived = sumOf(receipts.filter((r) => inMonth(r.paidAt)), (r) => r.total);
+    const mtdInvoiced = sumOf(invoices.filter((i) => inMonth(i.issueDate)), (i) => i.total);
+    const mtdExpenses = sumOf(expenses.filter((e) => inMonth(e.date)), (e) => e.amount);
+    // Net cash per currency: received minus expenses.
+    const netMap = new Map<string, number>();
+    for (const e of mtdReceived) netMap.set(e.currency, (netMap.get(e.currency) ?? 0) + e.amount);
+    for (const e of mtdExpenses) netMap.set(e.currency, (netMap.get(e.currency) ?? 0) - e.amount);
+    const netCashMtd = sumByCurrency(
+      [...netMap.entries()],
+      ([c]) => c,
+      ([, v]) => v,
+    );
+
+    const outstandingInvoices = invoices.filter((i) => ['draft', 'sent', 'overdue'].includes(i.status));
+    const outstanding = sumOf(outstandingInvoices, (i) => i.total);
 
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const overdueInvoices = invoices.filter((i) => {
@@ -60,13 +86,14 @@ export async function GET(req: NextRequest) {
       const delta = daysBetween(i.dueDate, today);
       return Number.isFinite(delta) && delta < 0;
     });
-    const overdueAmount = overdueInvoices.reduce((s, i) => s + i.total, 0);
+    const overdueAmount = sumOf(overdueInvoices, (i) => i.total);
 
     const pendingQuotes = quotes.filter((q) => ['draft', 'sent'].includes(q.status));
-    const pendingQuotesAmount = pendingQuotes.reduce((s, q) => s + q.total, 0);
-    const acceptedQuotesMtd = quotes
-      .filter((q) => q.status === 'accepted' && inMonth(q.issueDate))
-      .reduce((s, q) => s + q.total, 0);
+    const pendingQuotesAmount = sumOf(pendingQuotes, (q) => q.total);
+    const acceptedQuotesMtd = sumOf(
+      quotes.filter((q) => q.status === 'accepted' && inMonth(q.issueDate)),
+      (q) => q.total,
+    );
 
     // ─── KPIs ───
     const summary = {
@@ -141,10 +168,10 @@ export async function GET(req: NextRequest) {
       const key = monthKey(d);
       const label = d.toLocaleDateString('en-US', { month: 'short' });
       const revenue = receipts
-        .filter((r) => (r.paidAt ?? '').startsWith(key))
+        .filter((r) => r.currency === 'USD' && dayKey(r.paidAt).startsWith(key))
         .reduce((s, r) => s + r.total, 0);
       const monthExpenses = expenses
-        .filter((e) => (e.date ?? '').startsWith(key))
+        .filter((e) => e.currency === 'USD' && dayKey(e.date).startsWith(key))
         .reduce((s, e) => s + e.amount, 0);
       months.push({ key, label, revenue, expenses: monthExpenses });
     }
@@ -152,17 +179,19 @@ export async function GET(req: NextRequest) {
     // ─── Top customers (last 90 days, by invoiced amount) ───
     const ninetyDaysAgo = new Date(today.getTime() - 90 * 86_400_000);
     const recentInvoices = invoices.filter((i) => {
-      const d = new Date(i.issueDate);
-      return !Number.isNaN(d.getTime()) && d >= ninetyDaysAgo;
+      const d = localDate(i.issueDate);
+      return d !== null && d >= ninetyDaysAgo;
     });
     const customerMap = new Map<
       string,
-      { name: string; invoiceCount: number; totalInvoiced: number; totalPaid: number }
+      { name: string; currency: string; invoiceCount: number; totalInvoiced: number; totalPaid: number }
     >();
     for (const inv of recentInvoices) {
       const name = inv.customer.name || 'Unknown';
-      const row = customerMap.get(name) ?? {
+      const mapKey = `${name}|${inv.currency}`;
+      const row = customerMap.get(mapKey) ?? {
         name,
+        currency: inv.currency,
         invoiceCount: 0,
         totalInvoiced: 0,
         totalPaid: 0,
@@ -170,7 +199,7 @@ export async function GET(req: NextRequest) {
       row.invoiceCount += 1;
       row.totalInvoiced += inv.total;
       if (inv.status === 'paid') row.totalPaid += inv.total;
-      customerMap.set(name, row);
+      customerMap.set(mapKey, row);
     }
     const topCustomers = Array.from(customerMap.values())
       .sort((a, b) => b.totalInvoiced - a.totalInvoiced)
@@ -230,7 +259,7 @@ export async function GET(req: NextRequest) {
       })),
     ]
       .filter((a) => a.date)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .sort((a, b) => dayKey(b.date).localeCompare(dayKey(a.date)))
       .slice(0, 12);
 
     return NextResponse.json({

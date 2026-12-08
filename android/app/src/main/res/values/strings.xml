@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Cansan Admin</string>
+    <string name="error_brand">Cansan</string>
+    <string name="retry">Retry</string>
+    <string name="error_offline">You\'re offline</string>
+    <string name="error_unreachable">Can\'t reach Cansan</string>
+    <string name="error_server">Cansan is having trouble — try again</string>
+    <string name="still_offline">Still offline</string>
+    <string name="no_app_found">No app found to open this link</string>
+    <string name="downloading_file">Downloading %1$s</string>
+    <string name="download_failed">Download failed: %1$s</string>
+    <string name="download_failed_generic">Download failed</string>
+    <string name="err_file_type">file type not allowed</string>
+    <string name="err_too_large">file too large</string>
+    <string name="err_unknown">unknown error</string>
+    <string name="saved_title">Saved to Downloads</string>
+    <string name="btn_open">Open</string>
+    <string name="btn_share">Share</string>
+    <string name="btn_close">Close</string>
+    <string name="share_title">Share %1$s</string>
+    <string name="print_job">Cansan document</string>
+    <string name="choose_file">Choose file</string>
+    <string name="pdf_print">Print</string>
+    <string name="pdf_open_with">Open with</string>
+    <string name="pdf_back">Back</string>
+    <string name="pdf_cannot_open">Can\'t open this PDF</string>
+    <string name="pdf_page_description">Page %1$d of %2$d</string>
+</resources>

@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import AdminLayout from '../components/AdminLayout';
 import { Notice } from '../components/ui';
+import ConfirmModal from '../components/ConfirmModal';
+import { useEditor } from '../components/useEditor';
+import { useDiscardGuard } from '../components/useDiscardGuard';
 import { Icon } from '@/components/icons';
 
 interface Category {
@@ -59,7 +62,10 @@ function CategoryIcon({ icon }: { icon: string }) {
 export default function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<Category | null>(null);
+  const editor = useEditor<Category>();
+  const { value: editing, update: setEditing } = editor;
+  const { requestClose, discardModal } = useDiscardGuard(Boolean(editing), editor.dirty, editor.close);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const dismissMessage = useCallback(() => setMessage(''), []);
@@ -104,7 +110,7 @@ export default function CategoriesPage() {
 
       if (res.ok) {
         setMessage(isNew ? 'Category created' : 'Category updated');
-        setEditing(null);
+        editor.close();
         fetchCategories();
       } else {
         setMessage('Failed to save');
@@ -116,8 +122,7 @@ export default function CategoriesPage() {
     }
   };
 
-  const deleteCategory = async (id: string) => {
-    if (!confirm('Delete this category? Products in this category will need to be reassigned.')) return;
+  const runDeleteCategory = async (id: string) => {
 
     try {
       const res = await fetch(`/api/admin/categories?id=${id}`, {
@@ -135,6 +140,8 @@ export default function CategoriesPage() {
       setMessage('Error deleting');
     }
   };
+
+  const deleteCategory = (id: string) => setPendingDelete(id);
 
   const handleLogout = async () => {
     await fetch('/api/admin/auth', { method: 'DELETE' });
@@ -160,7 +167,7 @@ export default function CategoriesPage() {
             <p className="text-sm text-zinc-500">Manage product categories</p>
           </div>
           <button
-            onClick={() => setEditing({ id: '', label: '', icon: 'laptop', slug: '' })}
+            onClick={() => editor.open({ id: '', label: '', icon: 'laptop', slug: '' })}
             className="flex items-center gap-1.5 rounded-button bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
           >
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -194,7 +201,7 @@ export default function CategoriesPage() {
                 </div>
                 <div className="flex gap-2 mt-4">
                   <button
-                    onClick={() => setEditing(category)}
+                    onClick={() => editor.open(category)}
                     className="flex-1 rounded-button border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50"
                   >
                     Edit
@@ -214,13 +221,13 @@ export default function CategoriesPage() {
         {/* Edit Modal */}
         {editing && (
           <div className="fixed inset-0 z-50 flex">
-            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={() => setEditing(null)} />
-            <div className="w-full max-w-md bg-white flex flex-col shadow-2xl">
+            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={requestClose} />
+            <div role="dialog" aria-modal="true" aria-label="Editor" className="h-[100dvh] w-full max-w-md bg-white flex flex-col shadow-2xl">
               <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
                 <h2 className="font-heading text-sm font-bold text-zinc-900">
                   {editing.id ? 'Edit Category' : 'New Category'}
                 </h2>
-                <button aria-label="Close" onClick={() => setEditing(null)} className="text-zinc-400 hover:text-zinc-600"><Icon name="xMark" className="h-4 w-4" /></button>
+                <button aria-label="Close" onClick={requestClose} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700"><Icon name="xMark" className="h-5 w-5" /></button>
               </div>
 
               <form
@@ -273,7 +280,7 @@ export default function CategoriesPage() {
                       <button
                         key={icon.value}
                         type="button"
-                        onClick={() => setEditing({ ...editing, icon: icon.value })}
+                        onClick={() => editor.open({ ...editing, icon: icon.value })}
                         className={`flex flex-col items-center gap-1 rounded-lg border p-2 transition ${
                           editing.icon === icon.value
                             ? 'border-red-500 bg-red-50'
@@ -287,10 +294,10 @@ export default function CategoriesPage() {
                   </div>
                 </div>
 
-                <div className="flex gap-2 pt-4">
+                <div className="sticky bottom-0 -mx-5 -mb-5 flex gap-2 border-t border-zinc-200 bg-white px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   <button
                     type="button"
-                    onClick={() => setEditing(null)}
+                    onClick={requestClose}
                     className="flex-1 rounded-lg border border-zinc-200 py-2.5 text-sm font-semibold text-zinc-600"
                   >
                     Cancel
@@ -307,6 +314,18 @@ export default function CategoriesPage() {
             </div>
           </div>
         )}
+        {discardModal}
+        <ConfirmModal
+          open={pendingDelete !== null}
+          title="Delete this category?"
+          message="Products in this category will need to be reassigned."
+          onConfirm={() => {
+            const id = pendingDelete;
+            setPendingDelete(null);
+            if (id) void runDeleteCategory(id);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
       </main>
     </AdminLayout>
   );

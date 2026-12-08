@@ -4,6 +4,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { Banner } from '@/lib/types';
 import AdminLayout from '../components/AdminLayout';
 import { Notice } from '../components/ui';
+import ConfirmModal from '../components/ConfirmModal';
+import { useEditor } from '../components/useEditor';
+import { useDiscardGuard } from '../components/useDiscardGuard';
 import { Icon } from '@/components/icons';
 
 const EMPTY_BANNER: Banner = {
@@ -120,7 +123,10 @@ function ImageUpload({ value, onChange }: { value: string; onChange: (url: strin
 export default function BannersAdmin() {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<Banner | null>(null);
+  const editor = useEditor<Banner>();
+  const { value: editing, update: setEditing } = editor;
+  const { requestClose, discardModal } = useDiscardGuard(Boolean(editing), editor.dirty, editor.close);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const dismissMessage = useCallback(() => setMessage(''), []);
@@ -135,9 +141,11 @@ export default function BannersAdmin() {
       if (res.ok) {
         const data = await res.json();
         setBanners(data);
+      } else {
+        setMessage(res.status === 401 ? 'Session expired, sign in again' : "Couldn't load banners.");
       }
     } catch {
-      console.error('Failed to fetch banners');
+      setMessage("Couldn't load banners. Check your connection.");
     } finally {
       setLoading(false);
     }
@@ -155,7 +163,7 @@ export default function BannersAdmin() {
       
       if (res.ok) {
         setMessage(isNew ? 'Banner created' : 'Banner updated');
-        setEditing(null);
+        editor.close();
         fetchBanners();
       } else {
         setMessage('Failed to save');
@@ -167,8 +175,7 @@ export default function BannersAdmin() {
     }
   };
 
-  const deleteBanner = async (id: string) => {
-    if (!confirm('Delete this banner?')) return;
+  const runDeleteBanner = async (id: string) => {
     
     try {
       const res = await fetch('/api/admin/banners', {
@@ -180,11 +187,15 @@ export default function BannersAdmin() {
       if (res.ok) {
         setMessage('Banner deleted');
         fetchBanners();
+      } else {
+        setMessage(res.status === 401 ? 'Session expired, sign in again' : "Couldn't delete the banner.");
       }
     } catch {
       setMessage('Error deleting');
     }
   };
+
+  const deleteBanner = (id: string) => setPendingDelete(id);
 
   const handleLogout = async () => {
     await fetch('/api/admin/auth', { method: 'DELETE' });
@@ -199,7 +210,7 @@ export default function BannersAdmin() {
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">Homepage Banners</h1>
           <button
-            onClick={() => setEditing({ ...EMPTY_BANNER, id: `banner-${Date.now()}` })}
+            onClick={() => editor.open({ ...EMPTY_BANNER, id: `banner-${Date.now()}` })}
             className="flex items-center gap-1.5 rounded-button bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700"
           >
             <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -242,7 +253,7 @@ export default function BannersAdmin() {
                   </div>
                   <div className="flex gap-2">
                     <button
-                      onClick={() => setEditing(banner)}
+                      onClick={() => editor.open(banner)}
                       className="rounded-button border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50"
                     >
                       Edit
@@ -263,13 +274,13 @@ export default function BannersAdmin() {
         {/* Edit Modal */}
         {editing && (
           <div className="fixed inset-0 z-50 flex">
-            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={() => setEditing(null)} />
-            <div className="w-full max-w-md bg-white flex flex-col shadow-2xl">
+            <div className="flex-1 bg-black/40 backdrop-blur-sm" onClick={requestClose} />
+            <div role="dialog" aria-modal="true" aria-label="Editor" className="h-[100dvh] w-full max-w-md bg-white flex flex-col shadow-2xl">
               <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-4">
                 <h2 className="font-heading text-sm font-bold text-zinc-900">
                   {editing.id && banners.find(b => b.id === editing.id) ? 'Edit Banner' : 'New Banner'}
                 </h2>
-                <button aria-label="Close" onClick={() => setEditing(null)} className="text-zinc-400 hover:text-zinc-600"><Icon name="xMark" className="h-4 w-4" /></button>
+                <button aria-label="Close" onClick={requestClose} className="-mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700"><Icon name="xMark" className="h-5 w-5" /></button>
               </div>
               
               <form 
@@ -359,10 +370,10 @@ export default function BannersAdmin() {
                   <span className="text-sm text-zinc-700">Active (Visible on Site)</span>
                 </label>
 
-                <div className="flex gap-2 pt-4">
+                <div className="sticky bottom-0 -mx-5 -mb-5 flex gap-2 border-t border-zinc-200 bg-white px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   <button
                     type="button"
-                    onClick={() => setEditing(null)}
+                    onClick={requestClose}
                     className="flex-1 rounded-lg border border-zinc-200 py-2.5 text-sm font-semibold text-zinc-600"
                   >
                     Cancel
@@ -379,6 +390,18 @@ export default function BannersAdmin() {
             </div>
           </div>
         )}
+        {discardModal}
+        <ConfirmModal
+          open={pendingDelete !== null}
+          title="Delete this banner?"
+          message="The banner will be removed from the storefront."
+          onConfirm={() => {
+            const id = pendingDelete;
+            setPendingDelete(null);
+            if (id) void runDeleteBanner(id);
+          }}
+          onCancel={() => setPendingDelete(null)}
+        />
       </main>
     </AdminLayout>
   );

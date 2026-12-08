@@ -1,7 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkAdminAuth } from '@/lib/check-admin-auth';
+import { errorResponse } from '@/lib/api-errors';
+import {
+  currency,
+  customer,
+  dateOnly,
+  documentTotals,
+  lineItems,
+  note,
+  ValidationError,
+} from '@/lib/api-validation';
 import type { Receipt } from '@/lib/types';
 import { getReceipt, saveReceipt, deleteReceipt } from '@/lib/db';
+
+const PAYMENT_METHODS: Receipt['paymentMethod'][] = ['cash', 'card', 'bank_transfer', 'mobile_money', 'other'];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   if (!(await checkAdminAuth(req))) {
@@ -23,35 +35,35 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     const existing = await getReceipt(id);
     if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const body = await req.json() as Partial<Receipt>;
-    const lineItems = (body.lineItems || existing.lineItems).map((item) => ({
-      ...item,
-      total: item.quantity * item.unitPrice,
-    }));
-    const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
-    const taxRate = body.taxRate ?? existing.taxRate;
-    const discount = body.discount ?? existing.discount;
-    const taxAmount = subtotal * taxRate / 100;
-    const total = subtotal + taxAmount - discount;
+    const body = (await req.json()) as Partial<Receipt>;
+    const items = lineItems(body.lineItems ?? existing.lineItems);
+    const totals = documentTotals(
+      items,
+      body.taxRate ?? existing.taxRate,
+      body.discount ?? existing.discount,
+    );
+    const paymentMethod = body.paymentMethod ?? existing.paymentMethod;
+    if (!PAYMENT_METHODS.includes(paymentMethod)) throw new ValidationError('Invalid payment method');
+    const number = typeof body.number === 'string' && body.number.trim() ? body.number.trim().slice(0, 40) : existing.number;
 
     const merged: Receipt = {
       ...existing,
-      ...body,
       id,
-      lineItems,
-      subtotal,
-      taxRate,
-      taxAmount,
-      discount,
-      total,
+      number,
+      customer: customer(body.customer ?? existing.customer),
+      lineItems: items,
+      ...totals,
+      currency: currency(body.currency ?? existing.currency),
+      paymentMethod,
+      notes: note(body.notes ?? existing.notes),
+      paidAt: dateOnly(body.paidAt ?? existing.paidAt, 'Paid date'),
       createdAt: existing.createdAt,
     };
 
     const saved = await saveReceipt(merged);
     return NextResponse.json(saved);
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to update receipt';
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, 'Failed to update receipt');
   }
 }
 

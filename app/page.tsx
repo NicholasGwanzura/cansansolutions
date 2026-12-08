@@ -65,11 +65,31 @@ const FEATURE_TILES: {
   },
 ];
 
-const SERVICE_LINKS = [
-  { label: 'Delivery Information', href: '/delivery' },
-  { label: 'Payment Options', href: '/payments' },
-  { label: 'Warranty Policy', href: '/warranty' },
-  { label: 'Bulk Orders', href: '/bulk-orders' },
+const SERVICE_LINKS: { label: string; description: string; href: string; icon: IconName }[] = [
+  {
+    label: 'Delivery Information',
+    description: 'Same-day in Harare, courier nationwide.',
+    href: '/delivery',
+    icon: 'truck',
+  },
+  {
+    label: 'Payment Options',
+    description: 'Cash, bank transfer and EcoCash.',
+    href: '/payments',
+    icon: 'creditCard',
+  },
+  {
+    label: 'Warranty Policy',
+    description: 'Manufacturer or supplier warranty cover.',
+    href: '/warranty',
+    icon: 'shieldCheck',
+  },
+  {
+    label: 'Bulk Orders',
+    description: 'Quotes for offices, schools and NGOs.',
+    href: '/bulk-orders',
+    icon: 'building',
+  },
 ];
 
 const HOMEPAGE_FEATURED_COUNT = 8;
@@ -484,31 +504,48 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section className="bg-zinc-950 px-4 py-8 text-white sm:px-6 sm:py-10">
-        <div className="mx-auto grid max-w-7xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {SERVICE_LINKS.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="group flex min-h-16 items-center justify-between rounded-button border border-white/15 bg-white/[0.06] px-5 py-4 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:border-red-500/60 hover:bg-red-600/15 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-400"
-            >
-              <span>{item.label}</span>
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4 text-red-400 transition-transform group-hover:translate-x-1"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
+      <section className="relative overflow-hidden bg-zinc-950 px-4 py-12 text-white sm:px-6 sm:py-16">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-32 left-1/2 h-64 w-[36rem] -translate-x-1/2 rounded-full bg-red-600/20 blur-3xl"
+        />
+        <div className="relative mx-auto max-w-7xl">
+          <div className="mb-8 flex flex-col gap-2 sm:mb-10 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold tracking-[0.18em] text-red-400 uppercase">
+                Shop with confidence
+              </p>
+              <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+                Everything you need to know
+              </h2>
+            </div>
+            <p className="max-w-sm text-sm text-zinc-400">
+              Delivery, payment, warranty and bulk pricing, all in one place.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+            {SERVICE_LINKS.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="group relative flex items-center gap-4 rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] to-white/[0.02] p-4 transition duration-200 hover:-translate-y-0.5 hover:border-red-500/50 hover:from-red-600/15 hover:to-white/[0.02] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-red-400 sm:flex-col sm:items-start sm:gap-5 sm:p-6"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"
-                />
-              </svg>
-            </Link>
-          ))}
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-600/15 text-red-400 ring-1 ring-red-500/25 transition duration-200 group-hover:bg-red-600 group-hover:text-white group-hover:ring-red-500">
+                  <Icon name={item.icon} className="h-6 w-6" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-semibold text-white">{item.label}</span>
+                  <span className="mt-1 block text-sm leading-snug text-zinc-400">
+                    {item.description}
+                  </span>
+                </span>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 text-zinc-400 transition duration-200 group-hover:border-red-500/60 group-hover:bg-red-600 group-hover:text-white sm:absolute sm:top-6 sm:right-6">
+                  <Icon name="arrowRight" className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
         </div>
       </section>
     </div>
